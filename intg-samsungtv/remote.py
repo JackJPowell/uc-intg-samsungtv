@@ -9,14 +9,15 @@ import logging
 from typing import Any
 
 import ucapi
-from const import SamsungConfig, SimpleCommands
-from tv import SamsungTv
 from ucapi import EntityTypes, StatusCodes, media_player
 from ucapi.media_player import States as MediaStates
 from ucapi.remote import Attributes, Commands, Features
 from ucapi.remote import States as RemoteStates
 from ucapi.ui import Buttons, DeviceButtonMapping
 from ucapi_framework import RemoteEntity, create_entity_id
+
+from const import SamsungConfig, SimpleCommands
+from tv import SamsungTv
 
 _LOG = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ class SamsungRemote(RemoteEntity):
                 remote_state = RemoteStates.ON
         self.update({Attributes.STATE: remote_state})
 
-    def get_int_param(self, param: str, params: dict[str, Any], default: int):
+    def get_int_param(self, param: str, params: dict[str, Any], default: int) -> int:
         """Get parameter in integer format."""
         try:
             value = params.get(param, default)
@@ -104,9 +105,7 @@ class SamsungRemote(RemoteEntity):
             await self.handle_command(cmd_id, params)
         return StatusCodes.OK
 
-    async def handle_command(
-        self, cmd_id: str, params: dict[str, Any] | None = None
-    ) -> StatusCodes:
+    async def handle_command(self, cmd_id: str, params: dict[str, Any] | None = None) -> StatusCodes:
         """Handle command."""
         command: str = ""
         delay = 0
@@ -146,232 +145,103 @@ class SamsungRemote(RemoteEntity):
                     match command:
                         case SimpleCommands.STANDBY | SimpleCommands.STANDBY.value:
                             await client.send_key("KEY_POWER", hold_time=2000)
-                        case (
-                            media_player.Commands.VOLUME_UP
-                            | media_player.Commands.VOLUME_UP.value
-                        ):
+                        case media_player.Commands.VOLUME_UP | media_player.Commands.VOLUME_UP.value:
                             # Use local control for fast response (SmartThings queries status after)
                             await client.send_key("KEY_VOLUP", hold_time=hold)
-                        case (
-                            media_player.Commands.VOLUME_DOWN
-                            | media_player.Commands.VOLUME_DOWN.value
-                        ):
+                        case media_player.Commands.VOLUME_DOWN | media_player.Commands.VOLUME_DOWN.value:
                             # Use local control for fast response (SmartThings queries status after)
                             await client.send_key("KEY_VOLDOWN", hold_time=hold)
-                        case (
-                            media_player.Commands.MUTE_TOGGLE
-                            | media_player.Commands.MUTE_TOGGLE.value
-                        ):
+                        case media_player.Commands.MUTE_TOGGLE | media_player.Commands.MUTE_TOGGLE.value:
                             # Use local control for fast response (SmartThings queries status after)
                             await client.mute_toggle()
-                        case (
-                            media_player.Commands.CHANNEL_DOWN
-                            | media_player.Commands.CHANNEL_DOWN.value
-                        ):
+                        case media_player.Commands.CHANNEL_DOWN | media_player.Commands.CHANNEL_DOWN.value:
                             # Use local control for fast response (SmartThings queries status after)
                             await client.send_key("KEY_CHDOWN", hold_time=hold)
-                        case (
-                            media_player.Commands.CHANNEL_UP
-                            | media_player.Commands.CHANNEL_UP.value
-                        ):
+                        case media_player.Commands.CHANNEL_UP | media_player.Commands.CHANNEL_UP.value:
                             # Use local control for fast response (SmartThings queries status after)
                             await client.send_key("KEY_CHUP", hold_time=hold)
-                        case (
-                            media_player.Commands.CURSOR_UP
-                            | media_player.Commands.CURSOR_UP.value
-                        ):
+                        case media_player.Commands.CURSOR_UP | media_player.Commands.CURSOR_UP.value:
                             await client.send_key("KEY_UP", hold_time=hold)
-                        case (
-                            media_player.Commands.CURSOR_DOWN
-                            | media_player.Commands.CURSOR_DOWN.value
-                        ):
+                        case media_player.Commands.CURSOR_DOWN | media_player.Commands.CURSOR_DOWN.value:
                             await client.send_key("KEY_DOWN", hold_time=hold)
-                        case (
-                            media_player.Commands.CURSOR_LEFT
-                            | media_player.Commands.CURSOR_LEFT.value
-                        ):
+                        case media_player.Commands.CURSOR_LEFT | media_player.Commands.CURSOR_LEFT.value:
                             await client.send_key("KEY_LEFT", hold_time=hold)
-                        case (
-                            media_player.Commands.CURSOR_RIGHT
-                            | media_player.Commands.CURSOR_RIGHT.value
-                        ):
+                        case media_player.Commands.CURSOR_RIGHT | media_player.Commands.CURSOR_RIGHT.value:
                             await client.send_key("KEY_RIGHT", hold_time=hold)
-                        case (
-                            media_player.Commands.FAST_FORWARD
-                            | media_player.Commands.FAST_FORWARD.value
-                        ):
+                        case media_player.Commands.FAST_FORWARD | media_player.Commands.FAST_FORWARD.value:
                             # Use SmartThings (local KEY_FF doesn't work correctly)
-                            if not await client.send_smartthings_command(
-                                "fast_forward"
-                            ):
+                            if not await client.send_smartthings_command("fast_forward"):
                                 await client.send_key("KEY_FF", hold_time=hold)
-                        case (
-                            media_player.Commands.REWIND
-                            | media_player.Commands.REWIND.value
-                        ):
+                        case media_player.Commands.REWIND | media_player.Commands.REWIND.value:
                             # Use SmartThings (local KEY_REWIND doesn't work correctly)
                             if not await client.send_smartthings_command("rewind"):
                                 await client.send_key("KEY_REWIND", hold_time=hold)
-                        case (
-                            media_player.Commands.CURSOR_ENTER
-                            | media_player.Commands.CURSOR_ENTER.value
-                            | "enter"
-                        ):
+                        case media_player.Commands.CURSOR_ENTER | media_player.Commands.CURSOR_ENTER.value | "enter":
                             await client.send_key("KEY_ENTER", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_0
-                            | media_player.Commands.DIGIT_0.value
-                            | "0"
-                        ):
+                        case media_player.Commands.DIGIT_0 | media_player.Commands.DIGIT_0.value | "0":
                             await client.send_key("KEY_0", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_1
-                            | media_player.Commands.DIGIT_1.value
-                            | "1"
-                        ):
+                        case media_player.Commands.DIGIT_1 | media_player.Commands.DIGIT_1.value | "1":
                             await client.send_key("KEY_1", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_2
-                            | media_player.Commands.DIGIT_2.value
-                            | "2"
-                        ):
+                        case media_player.Commands.DIGIT_2 | media_player.Commands.DIGIT_2.value | "2":
                             await client.send_key("KEY_2", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_3
-                            | media_player.Commands.DIGIT_3.value
-                            | "3"
-                        ):
+                        case media_player.Commands.DIGIT_3 | media_player.Commands.DIGIT_3.value | "3":
                             await client.send_key("KEY_3", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_4
-                            | media_player.Commands.DIGIT_4.value
-                            | "4"
-                        ):
+                        case media_player.Commands.DIGIT_4 | media_player.Commands.DIGIT_4.value | "4":
                             await client.send_key("KEY_4", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_5
-                            | media_player.Commands.DIGIT_5.value
-                            | "5"
-                        ):
+                        case media_player.Commands.DIGIT_5 | media_player.Commands.DIGIT_5.value | "5":
                             await client.send_key("KEY_5", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_6
-                            | media_player.Commands.DIGIT_6.value
-                            | "6"
-                        ):
+                        case media_player.Commands.DIGIT_6 | media_player.Commands.DIGIT_6.value | "6":
                             await client.send_key("KEY_6", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_7
-                            | media_player.Commands.DIGIT_7.value
-                            | "7"
-                        ):
+                        case media_player.Commands.DIGIT_7 | media_player.Commands.DIGIT_7.value | "7":
                             await client.send_key("KEY_7", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_8
-                            | media_player.Commands.DIGIT_8.value
-                            | "8"
-                        ):
+                        case media_player.Commands.DIGIT_8 | media_player.Commands.DIGIT_8.value | "8":
                             await client.send_key("KEY_8", hold_time=hold)
-                        case (
-                            media_player.Commands.DIGIT_9
-                            | media_player.Commands.DIGIT_9.value
-                            | "9"
-                        ):
+                        case media_player.Commands.DIGIT_9 | media_player.Commands.DIGIT_9.value | "9":
                             await client.send_key("KEY_9", hold_time=hold)
-                        case (
-                            media_player.Commands.HOME
-                            | media_player.Commands.HOME.value
-                        ):
+                        case media_player.Commands.HOME | media_player.Commands.HOME.value:
                             await client.send_key("KEY_HOME", hold_time=hold)
-                        case (
-                            media_player.Commands.MENU
-                            | media_player.Commands.MENU.value
-                        ):
+                        case media_player.Commands.MENU | media_player.Commands.MENU.value:
                             await client.send_key("KEY_MENU", hold_time=hold)
-                        case (
-                            media_player.Commands.INFO
-                            | media_player.Commands.INFO.value
-                        ):
+                        case media_player.Commands.INFO | media_player.Commands.INFO.value:
                             await client.send_key("KEY_INFO", hold_time=hold)
-                        case (
-                            media_player.Commands.GUIDE
-                            | media_player.Commands.GUIDE.value
-                        ):
+                        case media_player.Commands.GUIDE | media_player.Commands.GUIDE.value:
                             await client.send_key("KEY_GUIDE", hold_time=hold)
-                        case (
-                            media_player.Commands.BACK
-                            | media_player.Commands.BACK.value
-                        ):
+                        case media_player.Commands.BACK | media_player.Commands.BACK.value:
                             await client.send_key("KEY_RETURN", hold_time=hold)
-                        case (
-                            media_player.Commands.PLAY_PAUSE
-                            | media_player.Commands.PLAY_PAUSE.value
-                        ):
+                        case media_player.Commands.PLAY_PAUSE | media_player.Commands.PLAY_PAUSE.value:
                             await client.send_key("KEY_PLAY_BACK", hold_time=hold)
-                        case (
-                            media_player.Commands.SELECT_SOURCE
-                            | media_player.Commands.SELECT_SOURCE.value
-                        ):
+                        case media_player.Commands.SELECT_SOURCE | media_player.Commands.SELECT_SOURCE.value:
                             await client.launch_app(app_name=params.get("source"))
-                        case (
-                            media_player.Commands.SETTINGS
-                            | media_player.Commands.SETTINGS.value
-                        ):
+                        case media_player.Commands.SETTINGS | media_player.Commands.SETTINGS.value:
                             await client.send_key("KEY_TOOLS", hold_time=hold)
-                        case (
-                            media_player.Commands.FUNCTION_RED
-                            | media_player.Commands.FUNCTION_RED.value
-                        ):
+                        case media_player.Commands.FUNCTION_RED | media_player.Commands.FUNCTION_RED.value:
                             await self._device.send_key("KEY_RED", hold_time=hold)
-                        case (
-                            media_player.Commands.FUNCTION_GREEN
-                            | media_player.Commands.FUNCTION_GREEN.value
-                        ):
+                        case media_player.Commands.FUNCTION_GREEN | media_player.Commands.FUNCTION_GREEN.value:
                             await self._device.send_key("KEY_GREEN", hold_time=hold)
-                        case (
-                            media_player.Commands.FUNCTION_YELLOW
-                            | media_player.Commands.FUNCTION_YELLOW.value
-                        ):
+                        case media_player.Commands.FUNCTION_YELLOW | media_player.Commands.FUNCTION_YELLOW.value:
                             await self._device.send_key("KEY_YELLOW", hold_time=hold)
-                        case (
-                            media_player.Commands.FUNCTION_BLUE
-                            | media_player.Commands.FUNCTION_BLUE.value
-                        ):
+                        case media_player.Commands.FUNCTION_BLUE | media_player.Commands.FUNCTION_BLUE.value:
                             await self._device.send_key("KEY_BLUE", hold_time=hold)
                         case SimpleCommands.EXIT | SimpleCommands.EXIT.value:
                             await client.send_key("KEY_EXIT", hold_time=hold)
                         case SimpleCommands.CH_LIST | SimpleCommands.CH_LIST.value:
                             await client.send_key("KEY_CH_LIST", hold_time=hold)
-                        case (
-                            SimpleCommands.DEVICE_INFO
-                            | SimpleCommands.DEVICE_INFO.value
-                        ):
+                        case SimpleCommands.DEVICE_INFO | SimpleCommands.DEVICE_INFO.value:
                             client.get_device_info()
                         case SimpleCommands.ART_INFO | SimpleCommands.ART_INFO.value:
                             client.get_art_info()
-                        case (
-                            SimpleCommands.ART_MODE_ON
-                            | SimpleCommands.ART_MODE_ON.value
-                        ):
+                        case SimpleCommands.ART_MODE_ON | SimpleCommands.ART_MODE_ON.value:
                             client.toggle_art_mode(True)
-                        case (
-                            SimpleCommands.ART_MODE_OFF
-                            | SimpleCommands.ART_MODE_OFF.value
-                        ):
+                        case SimpleCommands.ART_MODE_OFF | SimpleCommands.ART_MODE_OFF.value:
                             client.toggle_art_mode(False)
-                        case (
-                            SimpleCommands.FORCE_POWER
-                            | SimpleCommands.FORCE_POWER.value
-                        ):
+                        case SimpleCommands.FORCE_POWER | SimpleCommands.FORCE_POWER.value:
                             await client.send_key("KEY_POWER", hold_time=hold)
                 res = StatusCodes.OK
             elif cmd_id == Commands.SEND_CMD_SEQUENCE:
                 res = StatusCodes.OK
                 for command in params.get("sequence", []):
                     for _ in range(repeat):
-                        res = await self.handle_command(
-                            Commands.SEND_CMD, {"command": command, "params": params}
-                        )
+                        res = await self.handle_command(Commands.SEND_CMD, {"command": command, "params": params})
                     if delay > 0:
                         await asyncio.sleep(float(delay) / 1000)
             else:

@@ -71,3 +71,28 @@ There are a few different ways to provide feedback:
 - [Visit our community forum](http://unfolded.community/)
 - [Chat with us in our Discord channel](http://unfolded.chat/)
 - [Send us a message on our website](https://unfoldedcircle.com/contact)
+
+### Building and releasing
+
+The release workflow calls the same `uc-intg-build@v1` workflow as `uc-intg-demo`.
+It runs the configured pytest, Ruff, and mypy checks and builds a native ARM64
+PyInstaller archive for the glibc 2.38 target, plus the existing amd64/arm64 Docker
+image `ghcr.io/<owner>/uc-intg-samsungtv`. Archive names are supplied by the shared
+workflow; the installer layout remains `driver.json` and `bin/driver` with its
+libraries. No extra development containers are required.
+
+Keep `driver.json`, `pyproject.toml`, and `uv.lock` current before tagging. Push a
+matching `vX.Y.Z` tag to release. The simplified manual dispatch runs validation
+and packaging without publishing; release publication uses tag pushes. The shared
+workflow requires a fresh lockfile; run `uv lock` after version or dependency changes.
+Release notes come from the matching changelog entry. Releases remain public and
+are not drafts; the shared workflow detects prereleases from the version.
+
+For a local packaging check:
+
+```shell
+uv run --no-dev --group build pyinstaller --clean --onedir --name driver --strip --collect-all zeroconf intg-samsungtv/driver.py
+```
+
+A local x86_64 build verifies packaging only. CI must validate native ARM64 binary
+symbols against glibc 2.38, and the driver still needs testing on the target device.

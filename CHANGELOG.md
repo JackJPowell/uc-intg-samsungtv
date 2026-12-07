@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## v1.6.0 - 2026-12-07
+
+### Changed
+
+- Adopted the shared build workflow, Python 3.14, uv dependencies, and development checks.
+- Docker startup uses the locked environment's absolute Python path, including an import check during image builds.
+- Migrated SmartThings to pysmartthings 4.1.0, preserving TV matching, OAuth token refresh, commands, and local fallbacks.
+- Corrected type annotations and media-player simple-command options for framework compatibility.
+
 ## v1.5.2 - 2026-10-08
 
 ### Added

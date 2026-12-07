@@ -47,9 +47,7 @@ class SamsungTVDiscovery(SDDPDiscovery):
         self._discovered_devices = devices
         return devices
 
-    def parse_sddp_response(
-        self, datagram: Any, response_info: Any
-    ) -> DiscoveredDevice | None:
+    def parse_sddp_response(self, datagram: Any, response_info: Any) -> DiscoveredDevice | None:
         """
         Parse SDDP response into DiscoveredDevice.
 
@@ -59,9 +57,7 @@ class SamsungTVDiscovery(SDDPDiscovery):
         """
         try:
             ip_address = datagram.hdr_from[0]
-            device_type = (
-                datagram.hdr_type if hasattr(datagram, "hdr_type") else "Samsung TV"
-            )
+            device_type = datagram.hdr_type if hasattr(datagram, "hdr_type") else "Samsung TV"
             identifier = f"samsung_{ip_address.replace('.', '_')}"
             device_name = device_type if device_type else "Samsung TV"
 
@@ -109,16 +105,12 @@ class SamsungTVDiscovery(SDDPDiscovery):
         semaphore = asyncio.Semaphore(max_concurrency)
         connect_timeout = aiohttp.ClientTimeout(connect=0.5, total=1.5)
 
-        async def probe_one(
-            session: aiohttp.ClientSession, ip: str
-        ) -> DiscoveredDevice | None:
+        async def probe_one(session: aiohttp.ClientSession, ip: str) -> DiscoveredDevice | None:
             async with semaphore:
                 return await self._probe_samsung_tv(session, ip, connect_timeout)
 
         async with aiohttp.ClientSession() as session:
-            results = await asyncio.gather(
-                *(probe_one(session, ip) for ip in ips), return_exceptions=False
-            )
+            results = await asyncio.gather(*(probe_one(session, ip) for ip in ips), return_exceptions=False)
 
         devices = [d for d in results if d is not None]
         _LOG.info("Direct API scan complete: %d Samsung TV(s) found", len(devices))
@@ -161,12 +153,10 @@ class SamsungTVDiscovery(SDDPDiscovery):
         # Fast pre-check: attempt TCP connect before issuing the HTTP request.
         # This eliminates the connect portion of the timeout for closed ports.
         try:
-            _, writer = await asyncio.wait_for(
-                asyncio.open_connection(ip, 8001), timeout=0.5
-            )
+            _, writer = await asyncio.wait_for(asyncio.open_connection(ip, 8001), timeout=0.5)
             writer.close()
             await writer.wait_closed()
-        except (TimeoutError, OSError):
+        except TimeoutError, OSError:
             return None
 
         url = f"http://{ip}:8001/api/v2/"
@@ -178,12 +168,7 @@ class SamsungTVDiscovery(SDDPDiscovery):
 
             device = payload.get("device", {})
             tv_type = payload.get("type", "")
-            friendly_name = (
-                device.get("name")
-                or payload.get("name")
-                or device.get("modelName")
-                or "Samsung TV"
-            )
+            friendly_name = device.get("name") or payload.get("name") or device.get("modelName") or "Samsung TV"
 
             samsung_text = " ".join(
                 str(x)
@@ -233,7 +218,7 @@ class SamsungTVDiscovery(SDDPDiscovery):
                 },
             )
 
-        except (TimeoutError, aiohttp.ClientError, ValueError):
+        except TimeoutError, aiohttp.ClientError, ValueError:
             return None
 
     def _merge_devices(

@@ -10,6 +10,8 @@ import asyncio
 import logging
 import os
 
+from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, get_config_path
+
 from const import SamsungConfig
 from discover import SamsungTVDiscovery
 from media_player import SamsungMediaPlayer
@@ -18,12 +20,11 @@ from select_entity import SamsungAppSelect
 from sensor import SmartThingsConnectionSensor
 from setup import SamsungSetupFlow
 from tv import SamsungTv
-from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, get_config_path
 
 _LOG = logging.getLogger(__name__)
 
 
-async def main():
+async def main() -> None:
     """Start the Remote Two integration driver."""
     logging.basicConfig()
 
@@ -38,7 +39,7 @@ async def main():
 
     _LOG.info("Starting Samsung TV integration driver with log level %s", level)
 
-    driver = BaseIntegrationDriver(
+    driver: BaseIntegrationDriver[SamsungTv, SamsungConfig] = BaseIntegrationDriver(
         device_class=SamsungTv,
         entity_classes=[
             SamsungMediaPlayer,

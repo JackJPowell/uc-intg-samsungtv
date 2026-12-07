@@ -3,17 +3,17 @@ set -e
 
 # Parse JSON with jq, parse TOML with grep/sed
 get_driver_version() {
-  jq -r '.version' driver.json
+  git show "$local_sha:driver.json" | jq -r '.version'
 }
 
 get_pyproject_version() {
   # Assumes pyproject.toml has a line like: version = "1.2.3"
-  grep -E '^\s*version\s*=' pyproject.toml | head -n 1 | sed -E 's/.*=\s*"([^"]+)".*/\1/'
+  git show "$local_sha:pyproject.toml" | grep -E '^\s*version\s*=' | head -n 1 | sed -E 's/.*=\s*"([^"]+)".*/\1/'
 }
 
 while read local_ref local_sha remote_ref remote_sha
 do
-  if [[ "$local_ref" =~ ^refs/tags/ ]]; then
+  if [[ "$local_ref" =~ ^refs/tags/ && ! "$local_sha" =~ ^0+$ ]]; then
     tag_name="${local_ref#refs/tags/}"
 
     driver_version=$(get_driver_version)

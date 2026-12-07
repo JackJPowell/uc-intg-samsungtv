@@ -1,48 +1,20 @@
 # Code Style
 
-- Code line length: 120
-- Use double quotes as default (don't mix and match for simple quoting, checked with pylint).
-- Configuration:
-    - `.pylint.rc` for pylint
-    - `setup.cfg` for flake8 and isort
+Use double quotes and a line length of 120. Ruff, mypy, and pytest defaults live
+in `pyproject.toml`, following the demo integration. Target Python 3.14 for runtime, local development, and release builds.
 
-## Tooling
-
-Install all code linting tools:
+Install the development tools with `uv sync`. Validate changes with:
 
 ```shell
-pip3 install -r test-requirements.txt
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest
 ```
 
-### Verify
-
-The following tests are run as GitHub action for each push on the main branch and for pull requests.
-They can also be run anytime on a local developer machine:
-```shell
-python -m pylint intg-appletv
-python -m flake8 intg-appletv --count --show-source --statistics
-python -m isort intg-appletv/. --check --verbose 
-python -m black intg-appletv --check --verbose --line-length 120
-```
-
-Linting integration in PyCharm/IntelliJ IDEA:
-1. Install plugin [Pylint](https://plugins.jetbrains.com/plugin/11084-pylint)
-2. Open Pylint window and run a scan: `Check Module` or `Check Current File`
-
-### Format Code
-```shell
-python -m black intg-appletv --line-length 120
-```
-
-PyCharm/IntelliJ IDEA integration:
-1. Go to `Preferences or Settings -> Tools -> Black`
-2. Configure:
-- Python interpreter
-- Use Black formatter: `On code reformat` & optionally `On save`
-- Arguments: `--line-length 120`
-
-### Sort Imports
+Format code and sort imports with:
 
 ```shell
-python -m isort intg-appletv/.
+uv run ruff format .
+uv run ruff check --select I --fix .
 ```

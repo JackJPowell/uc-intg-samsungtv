@@ -2,10 +2,11 @@
 
 import logging
 
-from const import SamsungConfig
-from tv import SamsungTv
 from ucapi import EntityTypes, sensor
 from ucapi_framework import SensorEntity, create_entity_id
+
+from const import SamsungConfig
+from tv import SamsungTv
 
 _LOG = logging.getLogger(__name__)
 
@@ -16,9 +17,7 @@ class SmartThingsConnectionSensor(SensorEntity):
     def __init__(self, config_device: SamsungConfig, device: SamsungTv):
         """Initialize the SmartThings connection sensor."""
         self._device = device
-        entity_id = create_entity_id(
-            EntityTypes.SENSOR, config_device.identifier, "smartthings_connection"
-        )
+        entity_id = create_entity_id(EntityTypes.SENSOR, config_device.identifier, "smartthings_connection")
         super().__init__(
             entity_id,
             "SmartThings Connection",

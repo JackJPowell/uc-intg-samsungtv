@@ -7,12 +7,13 @@ Select entity for the Samsung TV integration — exposes the installed app list.
 import logging
 from typing import Any
 
-import tv as samsung_tv
-from const import SamsungConfig
 from ucapi import EntityTypes, StatusCodes
 from ucapi.select import Attributes, Commands, States
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import SelectEntity
+
+import tv as samsung_tv
+from const import SamsungConfig
 
 _LOG = logging.getLogger(__name__)
 
@@ -29,9 +30,7 @@ class SamsungAppSelect(SelectEntity):
         """
         self._device = device
 
-        entity_id = create_entity_id(
-            EntityTypes.SELECT, config_device.identifier, "app_list"
-        )
+        entity_id = create_entity_id(EntityTypes.SELECT, config_device.identifier, "app_list")
 
         super().__init__(
             entity_id,
@@ -98,9 +97,7 @@ class SamsungAppSelect(SelectEntity):
                     cycle = params.get("cycle", False) if params else False
                     current_idx = options.index(current)
                     if current_idx < len(options) - 1:
-                        success = await self._device.select_option(
-                            options[current_idx + 1]
-                        )
+                        success = await self._device.select_option(options[current_idx + 1])
                         return StatusCodes.OK if success else StatusCodes.SERVER_ERROR
                     elif cycle:
                         success = await self._device.select_option(options[0])
@@ -114,9 +111,7 @@ class SamsungAppSelect(SelectEntity):
                     cycle = params.get("cycle", False) if params else False
                     current_idx = options.index(current)
                     if current_idx > 0:
-                        success = await self._device.select_option(
-                            options[current_idx - 1]
-                        )
+                        success = await self._device.select_option(options[current_idx - 1])
                         return StatusCodes.OK if success else StatusCodes.SERVER_ERROR
                     elif cycle:
                         success = await self._device.select_option(options[-1])

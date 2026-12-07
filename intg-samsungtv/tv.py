@@ -16,8 +16,7 @@ from typing import Any, cast
 import aiohttp
 import certifi
 import wakeonlan
-from const import SamsungConfig
-from pysmartthings import SmartThings
+from pysmartthings import Capability, Command, Device, SmartThings, SmartThingsAuthenticationFailedError
 from samsungtvws import SamsungTVWS
 from samsungtvws.async_remote import SamsungTVWSAsyncRemote
 from samsungtvws.async_rest import SamsungTVAsyncRest
@@ -27,8 +26,10 @@ from samsungtvws.remote import ChannelEmitCommand, SendRemoteKey
 from ucapi.media_player import Attributes as MediaAttr
 from ucapi.media_player import States as MediaStates
 from ucapi.select import States as SelectStates
-from ucapi_framework import BaseIntegrationDriver, ExternalClientDevice
+from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, ExternalClientDevice
 from ucapi_framework.helpers import SelectAttributes
+
+from const import SamsungConfig
 
 _LOG = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ class SamsungTv(ExternalClientDevice):
         self,
         device_config: SamsungConfig,
         loop: AbstractEventLoop | None = None,
-        config_manager=None,
+        config_manager: BaseConfigManager[SamsungConfig] | None = None,
         driver: BaseIntegrationDriver | None = None,
     ) -> None:
         """Create instance."""
@@ -64,16 +65,13 @@ class SamsungTv(ExternalClientDevice):
         self._device_uuid: str | None = None  # TV's UUID from REST API (duid)
         self._muted: bool | None = None  # Mute state from SmartThings
         self._volume: int | None = None  # Volume level from SmartThings
-        self._media_title: str | None = (
-            None  # Current channel/media title from SmartThings
-        )
+        self._media_title: str | None = None  # Current channel/media title from SmartThings
 
         # SmartThings Cloud API client (optional - for features like input source)
         self._smartthings_api: SmartThings | None = None
+        self._smartthings_session: aiohttp.ClientSession | None = None
         self._smartthings_device_id: str | None = None
-        self._smartthings_connection_status = (
-            "unknown" if device_config.smartthings_access_token else "not_configured"
-        )
+        self._smartthings_connection_status = "unknown" if device_config.smartthings_access_token else "not_configured"
         self._last_smartthings_poll: datetime | None = None
         self._smartthings_capabilities: set[str] = set()
 
@@ -87,11 +85,7 @@ class SamsungTv(ExternalClientDevice):
     @property
     def log_id(self) -> str:
         """Return a log identifier."""
-        return (
-            self._device_config.name
-            if self._device_config.name
-            else self._device_config.identifier
-        )
+        return self._device_config.name if self._device_config.name else self._device_config.identifier
 
     @property
     def name(self) -> str:
@@ -188,11 +182,7 @@ class SamsungTv(ExternalClientDevice):
     def get_select_attributes(self) -> Any:
         """Return current select attributes for the app-list select entity."""
 
-        state = (
-            SelectStates.ON
-            if self._power_state == MediaStates.ON
-            else SelectStates.UNAVAILABLE
-        )
+        state = SelectStates.ON if self._power_state == MediaStates.ON else SelectStates.UNAVAILABLE
         # Match _active_source against app list keys case-insensitively so that
         # SmartThings casing (e.g. "netflix") maps to display names (e.g. "Netflix").
         app_list_lower = {k.lower(): k for k in self._app_list}
@@ -221,9 +211,7 @@ class SamsungTv(ExternalClientDevice):
 
         return source_id
 
-    def _set_smartthings_input_mappings(
-        self, source_map_list: list[dict[str, Any]]
-    ) -> None:
+    def _set_smartthings_input_mappings(self, source_map_list: list[dict[str, Any]]) -> None:
         """Build SmartThings input source mappings."""
         input_source_map: dict[str, str] = {}
         input_source_labels: dict[str, str] = {}
@@ -279,9 +267,7 @@ class SamsungTv(ExternalClientDevice):
                 if ok:
                     # Optimistically update active source so the select entity reflects
                     # the selection immediately, before SmartThings confirms it.
-                    self._active_source = self._input_source_labels.get(
-                        source_id, app_name
-                    )
+                    self._active_source = self._input_source_labels.get(source_id, app_name)
                     self.push_update()
                 return ok
             except Exception as ex:  # pylint: disable=broad-exception-caught
@@ -295,9 +281,7 @@ class SamsungTv(ExternalClientDevice):
                 return False
 
         if app_name not in self._app_list:
-            _LOG.warning(
-                "[%s] Unknown app/input '%s' in select_option", self.log_id, app_name
-            )
+            _LOG.warning("[%s] Unknown app/input '%s' in select_option", self.log_id, app_name)
             return False
         try:
             await self.launch_app(app_name=app_name)
@@ -325,18 +309,12 @@ class SamsungTv(ExternalClientDevice):
     @property
     def power_off_in_progress(self) -> bool:
         """Return if power off has been recently requested."""
-        return (
-            self._end_of_power_off is not None
-            and self._end_of_power_off > datetime.now(UTC)
-        )
+        return self._end_of_power_off is not None and self._end_of_power_off > datetime.now(UTC)
 
     @property
     def power_on_in_progress(self) -> bool:
         """Return if power on has been recently requested."""
-        return (
-            self._end_of_power_on is not None
-            and self._end_of_power_on > datetime.now(UTC)
-        )
+        return self._end_of_power_on is not None and self._end_of_power_on > datetime.now(UTC)
 
     @property
     def power_state(self) -> MediaStates | None:
@@ -358,9 +336,7 @@ class SamsungTv(ExternalClientDevice):
 
         Called by base class when connecting.
         """
-        _LOG.debug(
-            "[%s] Creating client for %s", self.log_id, self._device_config.address
-        )
+        _LOG.debug("[%s] Creating client for %s", self.log_id, self._device_config.address)
         return SamsungTVWSAsyncRemote(
             host=self._device_config.address,
             port=8002,
@@ -410,9 +386,7 @@ class SamsungTv(ExternalClientDevice):
             if duid:
                 # Extract UUID from "uuid:919b18c4-1db7-4f71-8230-fd62c3b92413" format
                 self._device_uuid = duid.replace("uuid:", "")
-                _LOG.debug(
-                    "[%s] Extracted device UUID: %s", self.log_id, self._device_uuid
-                )
+                _LOG.debug("[%s] Extracted device UUID: %s", self.log_id, self._device_uuid)
 
         # Initialize SmartThings API client first if OAuth token is configured
         # This allows SmartThings to be used as fallback when fetching app list
@@ -450,9 +424,7 @@ class SamsungTv(ExternalClientDevice):
         # Refresh if token expires within 12 hours (50% of 24hr token lifetime)
         # This ensures we refresh whenever the device is awake
         if self._device_config.smartthings_token_expires:
-            time_until_expiry = (
-                self._device_config.smartthings_token_expires - time.time()
-            )
+            time_until_expiry = self._device_config.smartthings_token_expires - time.time()
             if time_until_expiry <= 43200:  # 12 hours in seconds
                 _LOG.info(
                     "[%s] SmartThings OAuth token expires in %.1f hours, refreshing proactively",
@@ -468,15 +440,12 @@ class SamsungTv(ExternalClientDevice):
             # Uses up-to-date Mozilla CA bundle which includes GTS Root R4
             ssl_context = ssl.create_default_context(cafile=certifi.where())
             connector = aiohttp.TCPConnector(ssl=ssl_context)
-            session = aiohttp.ClientSession(connector=connector)
-
-            self._smartthings_api = SmartThings(
-                session=session,
-                token=token,
-            )
-            _LOG.debug(
-                "[%s] SmartThings API client initialized", self.log_id
-            )  # Discover the device in SmartThings
+            if self._smartthings_session:
+                await self._smartthings_session.close()
+            self._smartthings_session = aiohttp.ClientSession(connector=connector)
+            self._smartthings_api = SmartThings(session=self._smartthings_session)
+            self._smartthings_api.authenticate(token)
+            _LOG.debug("[%s] SmartThings API client initialized", self.log_id)  # Discover the device in SmartThings
             if await self._discover_smartthings_device():
                 self._smartthings_connection_status = "connected"
             else:
@@ -484,12 +453,13 @@ class SamsungTv(ExternalClientDevice):
                 # must also be visible in the user's SmartThings device list.
                 self._smartthings_connection_status = "device_not_found"
         except Exception as ex:  # pylint: disable=broad-exception-caught
-            _LOG.warning(
-                "[%s] Failed to initialize SmartThings client: %s", self.log_id, ex
-            )
+            _LOG.warning("[%s] Failed to initialize SmartThings client: %s", self.log_id, ex)
             self._smartthings_api = None
             self._smartthings_device_id = None
             self._smartthings_connection_status = "disconnected"
+            if self._smartthings_session:
+                await self._smartthings_session.close()
+                self._smartthings_session = None
 
     async def _refresh_smartthings_token(self) -> None:
         """
@@ -498,9 +468,7 @@ class SamsungTv(ExternalClientDevice):
         Updates the device config with new access token and expiration time.
         """
         if not self._device_config.smartthings_refresh_token:
-            _LOG.error(
-                "[%s] Cannot refresh token: no refresh token available", self.log_id
-            )
+            _LOG.error("[%s] Cannot refresh token: no refresh token available", self.log_id)
             return
 
         try:
@@ -537,19 +505,17 @@ class SamsungTv(ExternalClientDevice):
                     expires_in = token_data.get("expires_in", 86400)  # Default 24 hours
 
                     if not access_token:
-                        _LOG.error(
-                            "[%s] No access token in refresh response", self.log_id
-                        )
+                        _LOG.error("[%s] No access token in refresh response", self.log_id)
                         return
 
                     # Update device config with new tokens
                     self._device_config.smartthings_access_token = access_token
+                    if self._smartthings_api:
+                        self._smartthings_api.authenticate(access_token)
                     if refresh_token:
                         # New refresh token may be provided
                         self._device_config.smartthings_refresh_token = refresh_token
-                    self._device_config.smartthings_token_expires = (
-                        int(time.time()) + expires_in
-                    )
+                    self._device_config.smartthings_token_expires = int(time.time()) + expires_in
 
                     # Save updated config
                     if self._config_manager:
@@ -572,6 +538,11 @@ class SamsungTv(ExternalClientDevice):
         """
         if self._client:
             await self._client.close()
+
+        # The integration owns the certifi-configured aiohttp session.
+        if self._smartthings_session:
+            await self._smartthings_session.close()
+            self._smartthings_session = None
 
         # Clean up SmartThings client
         if self._smartthings_api:
@@ -633,7 +604,7 @@ class SamsungTv(ExternalClientDevice):
     async def _process_update(self, data: dict[str, Any]) -> None:  # pylint: disable=too-many-branches
         """Process device state updates."""
         _LOG.debug("[%s] Process update", self.log_id)
-        update = {}
+        update: dict[str, Any] = {}
 
         # We only update device state (playing, paused, etc) if the power state is On
         # otherwise we'll set the state to Off in the polling method
@@ -710,9 +681,7 @@ class SamsungTv(ExternalClientDevice):
         if not self.is_connected:
             return {}
         try:
-            app_list = await self._client.send_command(
-                ChannelEmitCommand.get_installed_app()
-            )
+            app_list = await self._client.send_command(ChannelEmitCommand.get_installed_app())
             if app_list is None:
                 return {}
         except Exception:  # pylint: disable=broad-exception-caught
@@ -720,23 +689,16 @@ class SamsungTv(ExternalClientDevice):
             return {}
         return {}
 
-    async def launch_app(
-        self, app_id: str | None = None, app_name: str | None = None
-    ) -> None:
+    async def launch_app(self, app_id: str | None = None, app_name: str | None = None) -> None:
         """Launch an app on the TV."""
         if self.power_off_in_progress:
-            _LOG.debug(
-                "[%s] TV is powering off, not sending launch_app command", self.log_id
-            )
+            _LOG.debug("[%s] TV is powering off, not sending launch_app command", self.log_id)
             return
         if app_name:
             resolved_source = self._resolve_source_id(app_name)
 
             # SmartThings-friendly input mapping takes priority when available
-            if (
-                app_name in self._input_source_map
-                or resolved_source in self._input_source_labels
-            ):
+            if app_name in self._input_source_map or resolved_source in self._input_source_labels:
                 await self.set_input_source_smartthings(resolved_source)
                 return
 
@@ -789,9 +751,7 @@ class SamsungTv(ExternalClientDevice):
 
         async with aiohttp.ClientSession() as session:
             with contextlib.suppress(HttpApiError):
-                rest_api = SamsungTVAsyncRest(
-                    host=self._device_config.address, port=8002, session=session
-                )
+                rest_api = SamsungTVAsyncRest(host=self._device_config.address, port=8002, session=session)
                 await rest_api.rest_app_run(app_id)
 
         # Query SmartThings for updated source after launching app
@@ -802,9 +762,7 @@ class SamsungTv(ExternalClientDevice):
     async def send_key(self, key: str, **kwargs: Any) -> None:
         """Send a key to the TV."""
         hold_time = kwargs.get("hold_time", None)  # in ms
-        query_status = kwargs.get(
-            "query_status", True
-        )  # Whether to query SmartThings after
+        query_status = kwargs.get("query_status", True)  # Whether to query SmartThings after
         await self.check_connection_and_reconnect()
         if self._client is not None and self._client.is_alive():
             hold_time = float(hold_time / 1000) if hold_time else None
@@ -917,9 +875,7 @@ class SamsungTv(ExternalClientDevice):
             success = await self.power_off_smartthings()
             if not success:
                 # Fallback to KEY_POWER if SmartThings fails
-                _LOG.warning(
-                    "[%s] SmartThings power off failed, using KEY_POWER", self.log_id
-                )
+                _LOG.warning("[%s] SmartThings power off failed, using KEY_POWER", self.log_id)
                 await self.send_key("KEY_POWER")
         else:
             _LOG.debug("[%s] Sending KEY_POWER to turn off", self.log_id)
@@ -1037,9 +993,7 @@ class SamsungTv(ExternalClientDevice):
                     # (can take up to 65 seconds for older TVs to drop connection)
                     # This grace period prevents false "on" state during shutdown
                     self._power_state = MediaStates.OFF
-                    _LOG.debug(
-                        "[%s] Network alive but in power-off grace period", self.log_id
-                    )
+                    _LOG.debug("[%s] Network alive but in power-off grace period", self.log_id)
                 else:
                     self._power_state = MediaStates.ON
                     _LOG.debug(
@@ -1064,9 +1018,7 @@ class SamsungTv(ExternalClientDevice):
                 )
             }
             self._app_list = apps
-            _LOG.debug(
-                "[%s] Installed apps updated via event: %d apps", self.log_id, len(apps)
-            )
+            _LOG.debug("[%s] Installed apps updated via event: %d apps", self.log_id, len(apps))
 
             # Notify entities of updated app list
             self.push_update()
@@ -1080,9 +1032,7 @@ class SamsungTv(ExternalClientDevice):
             _LOG.debug("[%s] REST info: %s", self.log_id, info)
             return info
         except Exception:  # pylint: disable=broad-exception-caught
-            _LOG.debug(
-                "[%s] Unable to retrieve rest info. TV may be offline", self.log_id
-            )
+            _LOG.debug("[%s] Unable to retrieve rest info. TV may be offline", self.log_id)
             return {"device": {"PowerState": "off"}}
         finally:
             if rest:
@@ -1097,15 +1047,9 @@ class SamsungTv(ExternalClientDevice):
             supported = rest.tv.art().supported()
             _LOG.debug("[%s] Art Supported: %s", self.log_id, supported)
             if supported:
-                _LOG.debug(
-                    "[%s] Art Current: %s", self.log_id, rest.tv.art().get_current()
-                )
-                _LOG.debug(
-                    "[%s] Art Available: %s", self.log_id, rest.tv.art().available()
-                )
-                _LOG.debug(
-                    "[%s] Art Mode: %s", self.log_id, rest.tv.art().get_artmode()
-                )
+                _LOG.debug("[%s] Art Current: %s", self.log_id, rest.tv.art().get_current())
+                _LOG.debug("[%s] Art Available: %s", self.log_id, rest.tv.art().available())
+                _LOG.debug("[%s] Art Mode: %s", self.log_id, rest.tv.art().get_artmode())
             return {"supported": supported}
         except Exception as ex:  # pylint: disable=broad-exception-caught
             _LOG.debug(
@@ -1119,168 +1063,63 @@ class SamsungTv(ExternalClientDevice):
                 rest.close()
 
     async def _discover_smartthings_device(self) -> bool:
-        """
-        Discover the Samsung TV device in SmartThings.
-
-        Uses the device's MAC address to identify it in SmartThings.
-        Returns True if device was found, False otherwise.
-        """
+        """Find this TV by UUID, MAC address, or its configured name."""
         if not self._smartthings_api:
             return False
-
         if not self._device_config.mac_address:
-            _LOG.warning(
-                "[%s] Cannot discover SmartThings device: MAC address not available",
-                self.log_id,
-            )
+            _LOG.warning("[%s] Cannot discover SmartThings device: MAC address not available", self.log_id)
             return False
 
         try:
-            devices = await self._smartthings_api.devices()
-            # Match by MAC address
-            # SmartThings MAC addresses are typically uppercase without colons
+            # The typed 4.x Device model omits deviceNetworkId. Keep the raw
+            # response for the existing MAC/UUID matching behavior.
+            pages = await self._smartthings_api.get_raw_devices()
+            devices = [device for page in pages for device in page.get("items", [])]
             mac_normalized = self._device_config.mac_address.replace(":", "").upper()
-
-            _LOG.debug(
-                "[%s] Searching for TV with MAC: %s (normalized: %s) among %d SmartThings devices",
-                self.log_id,
-                self._device_config.mac_address,
-                mac_normalized,
-                len(devices),
-            )
-            _LOG.debug(
-                "[%s] Will also try matching by IP: %s, name: %s, and UUID: %s",
-                self.log_id,
-                self._device_config.address,
-                self._device_config.name,
-                self._device_uuid if self._device_uuid else "N/A",
-            )
-
             matched_device = None
             match_method = None
-
             for device in devices:
-                # Get device attributes
-                device_mac = (
-                    getattr(device, "device_network_id", "").replace(":", "").upper()
-                )
-                device_label = getattr(device, "label", "")
-                device_type = getattr(device, "type", "")
-
-                # Log all potentially useful attributes for debugging
-                _LOG.debug(
-                    "[%s] Checking device: %s (label: %s, type: %s, device_network_id: %s)",
-                    self.log_id,
-                    device.device_id,
-                    device_label,
-                    device_type,
-                    getattr(device, "device_network_id", "N/A"),
-                )
-
-                # Log additional attributes that might help with matching
-                _LOG.debug(
-                    "[%s]   Additional attributes - ocf_device_type: %s, manufacturer_name: %s, device_manufacturer_code: %s",
-                    self.log_id,
-                    getattr(device, "ocf_device_type", "N/A"),
-                    getattr(device, "manufacturer_name", "N/A"),
-                    getattr(device, "device_manufacturer_code", "N/A"),
-                )
-
-                # Strategy 1: Match by UUID - most reliable if available
-                # Check if device_id or device_network_id contains the TV's UUID
+                device_id = device.get("deviceId", "")
+                device_mac = (device.get("deviceNetworkId") or "").replace(":", "").upper()
+                device_label = device.get("label") or ""
                 if self._device_uuid:
-                    device_id_lower = device.device_id.lower()
                     uuid_lower = self._device_uuid.lower()
-                    # Check if UUID appears in device_id or device_network_id
-                    if uuid_lower in device_id_lower or (
-                        device_mac and uuid_lower in device_mac.lower()
-                    ):
+                    if uuid_lower in device_id.lower() or uuid_lower in device_mac.lower():
                         matched_device = device
-                        match_method = f"UUID match ({self._device_uuid})"
-                        _LOG.info(
-                            "[%s] Found device by UUID in device_id/network_id",
-                            self.log_id,
-                        )
+                        match_method = "UUID"
                         break
-
-                # Strategy 2: Match by device_network_id (MAC address) - most reliable
                 if device_mac and device_mac == mac_normalized:
                     matched_device = device
-                    match_method = f"MAC address ({device_mac})"
+                    match_method = "MAC address"
                     break
+                if device_label and device_label.replace("[TV] ", "").strip() == self._device_config.name:
+                    matched_device = device
+                    match_method = "name"
+                    # Keep looking for the stronger UUID or MAC match.
 
-                # Strategy 3: Match by device name (label)
-                # SmartThings often prefixes with [TV]
-                if device_label and not matched_device:
-                    # Remove [TV] prefix and compare
-                    label_clean = device_label.replace("[TV] ", "").strip()
-                    if label_clean == self._device_config.name:
-                        matched_device = device
-                        match_method = f"name match ('{device_label}')"
-                        # Don't break - continue looking in case we find a MAC match
-
-            # Check if we found a device
             if not matched_device:
-                _LOG.warning(
-                    "[%s] SmartThings device not found - tried MAC: %s, Name: %s",
-                    self.log_id,
-                    mac_normalized,
-                    self._device_config.name,
-                )
+                _LOG.warning("[%s] SmartThings device not found", self.log_id)
                 return False
-
-            # We found a device!
-            self._smartthings_device_id = matched_device.device_id
+            self._smartthings_device_id = matched_device["deviceId"]
             _LOG.info(
-                "[%s] Found SmartThings device via %s (ID: %s)",
-                self.log_id,
-                match_method,
-                matched_device.device_id,
+                "[%s] Found SmartThings device via %s (ID: %s)", self.log_id, match_method, self._smartthings_device_id
             )
-
-            # Log device capabilities and type to understand what's available
-            device_type = getattr(matched_device, "type", "UNKNOWN")
-            capabilities = getattr(matched_device, "capabilities", [])
-
-            _LOG.info(
-                "[%s] SmartThings device details - Type: %s, Device ID: %s",
-                self.log_id,
-                device_type,
-                matched_device.device_id,
-            )
-            _LOG.debug(
-                "[%s] All capabilities: %s",
-                self.log_id,
-                capabilities,
-            )
-            _LOG.debug(
-                "[%s] Has supportsPowerOnByOcf capability: %s",
-                self.log_id,
-                "samsungvd.supportsPowerOnByOcf" in capabilities,
-            )
-
+            capabilities = [
+                capability["id"]
+                for component in matched_device.get("components", [])
+                for capability in component.get("capabilities", [])
+            ]
+            _LOG.debug("[%s] SmartThings device capabilities: %s", self.log_id, capabilities)
             return True
-
-        except aiohttp.ClientResponseError as ex:
-            if ex.status == 401:
-                _LOG.warning(
-                    "[%s] SmartThings API returned 401 Unauthorized - token may have expired",
-                    self.log_id,
-                )
-                # Try refreshing the token
-                await self._refresh_smartthings_token()
-                # Don't retry here - let the caller retry if needed
-                return False
-            else:
-                _LOG.error(
-                    "[%s] SmartThings API error during discovery: %s", self.log_id, ex
-                )
-                return False
+        except SmartThingsAuthenticationFailedError:
+            _LOG.warning("[%s] SmartThings authentication failed; refreshing token", self.log_id)
+            await self._refresh_smartthings_token()
+            return False
         except Exception as ex:  # pylint: disable=broad-exception-caught
             _LOG.error("[%s] Error discovering SmartThings device: %s", self.log_id, ex)
             return False
 
-    async def _get_smartthings_device(self):
+    async def _get_smartthings_device(self) -> Device | None:
         """
         Get the SmartThings device object.
 
@@ -1299,7 +1138,7 @@ class SamsungTv(ExternalClientDevice):
                 return None
 
         try:
-            devices = await self._smartthings_api.devices()
+            devices = await self._smartthings_api.get_devices()
             _LOG.debug(
                 "[%s] Looking for SmartThings device ID: %s among %d devices",
                 self.log_id,
@@ -1307,9 +1146,7 @@ class SamsungTv(ExternalClientDevice):
                 len(devices),
             )
 
-            device = next(
-                (d for d in devices if d.device_id == self._smartthings_device_id), None
-            )
+            device = next((d for d in devices if d.device_id == self._smartthings_device_id), None)
 
             if not device:
                 _LOG.warning(
@@ -1328,18 +1165,13 @@ class SamsungTv(ExternalClientDevice):
                     )
 
                 # Try re-discovering in case the device ID changed
-                _LOG.info(
-                    "[%s] Attempting to re-discover SmartThings device", self.log_id
-                )
+                _LOG.info("[%s] Attempting to re-discover SmartThings device", self.log_id)
                 self._smartthings_device_id = None
                 if await self._discover_smartthings_device():
-                    # Retry lookup with new device ID
+                    # Retry lookup with a fresh device list and the new ID.
+                    devices = await self._smartthings_api.get_devices()
                     device = next(
-                        (
-                            d
-                            for d in devices
-                            if d.device_id == self._smartthings_device_id
-                        ),
+                        (d for d in devices if d.device_id == self._smartthings_device_id),
                         None,
                     )
                     if device:
@@ -1361,55 +1193,14 @@ class SamsungTv(ExternalClientDevice):
                 getattr(device, "label", self._smartthings_device_id),
             )
             return device
-        except aiohttp.ClientResponseError as ex:
-            if ex.status == 401:
-                _LOG.warning(
-                    "[%s] SmartThings API returned 401 Unauthorized - attempting token refresh and retry",
-                    self.log_id,
-                )
-                # Refresh token
-                await self._refresh_smartthings_token()
-
-                # Recreate API client with new token
-                if self._device_config.smartthings_access_token:
-                    try:
-                        ssl_context = ssl.create_default_context(cafile=certifi.where())
-                        connector = aiohttp.TCPConnector(ssl=ssl_context)
-                        session = aiohttp.ClientSession(connector=connector)
-                        self._smartthings_api = SmartThings(
-                            session=session,
-                            token=self._device_config.smartthings_access_token,
-                        )
-                        _LOG.debug(
-                            "[%s] Recreated SmartThings API client with refreshed token",
-                            self.log_id,
-                        )
-
-                        # Retry getting device list with new token
-                        devices = await self._smartthings_api.devices()
-                        device = next(
-                            (
-                                d
-                                for d in devices
-                                if d.device_id == self._smartthings_device_id
-                            ),
-                            None,
-                        )
-                        if device:
-                            _LOG.info(
-                                "[%s] Successfully retrieved device after token refresh",
-                                self.log_id,
-                            )
-                            return device
-                    except Exception as retry_ex:  # pylint: disable=broad-exception-caught
-                        _LOG.error(
-                            "[%s] Failed to get device even after token refresh: %s",
-                            self.log_id,
-                            retry_ex,
-                        )
-                return None
-            else:
-                _LOG.error("[%s] SmartThings API error: %s", self.log_id, ex)
+        except SmartThingsAuthenticationFailedError:
+            _LOG.warning("[%s] SmartThings authentication failed; refreshing token and retrying", self.log_id)
+            await self._refresh_smartthings_token()
+            try:
+                devices = await self._smartthings_api.get_devices()
+                return next((d for d in devices if d.device_id == self._smartthings_device_id), None)
+            except Exception as retry_ex:  # pylint: disable=broad-exception-caught
+                _LOG.error("[%s] Failed to get device after token refresh: %s", self.log_id, retry_ex)
                 return None
         except Exception as ex:  # pylint: disable=broad-exception-caught
             _LOG.error("[%s] Error getting SmartThings device: %s", self.log_id, ex)
@@ -1423,10 +1214,7 @@ class SamsungTv(ExternalClientDevice):
         This can be used as a fallback when local API fails to provide sources.
         Format matches _app_list: {"Source Name": "source_id"}
         """
-        if (
-            not self._device_config.smartthings_access_token
-            or not self._smartthings_device_id
-        ):
+        if not self._device_config.smartthings_access_token or not self._smartthings_device_id:
             return None
 
         # Use query_smartthings_status_direct with emit=False to just get data
@@ -1452,19 +1240,14 @@ class SamsungTv(ExternalClientDevice):
         Queries the raw SmartThings API and prints every attribute available
         for debugging and discovery purposes.
         """
-        if (
-            not self._device_config.smartthings_access_token
-            or not self._smartthings_device_id
-        ):
+        if not self._device_config.smartthings_access_token or not self._smartthings_device_id:
             _LOG.warning("[%s] SmartThings not configured for debug query", self.log_id)
             return
 
         try:
             # SmartThings API endpoint for device states
             API_BASEURL = "https://api.smartthings.com/v1"
-            API_DEVICE_STATUS = (
-                f"{API_BASEURL}/devices/{self._smartthings_device_id}/states"
-            )
+            API_DEVICE_STATUS = f"{API_BASEURL}/devices/{self._smartthings_device_id}/states"
 
             # Prepare headers
             headers = {
@@ -1515,9 +1298,7 @@ class SamsungTv(ExternalClientDevice):
 
                                 # Try to parse JSON strings
                                 value_str = attr_value.get("value")
-                                if isinstance(value_str, str) and value_str.startswith(
-                                    ("[", "{")
-                                ):
+                                if isinstance(value_str, str) and value_str.startswith(("[", "{")):
                                     try:
                                         parsed = json.loads(value_str)
                                         _LOG.info(
@@ -1525,16 +1306,14 @@ class SamsungTv(ExternalClientDevice):
                                             self.log_id,
                                             parsed,
                                         )
-                                    except (json.JSONDecodeError, TypeError):
+                                    except json.JSONDecodeError, TypeError:
                                         pass
 
                             _LOG.info("[%s]   ---", self.log_id)
                     else:
                         _LOG.info("[%s]   Data: %s", self.log_id, component_data)
 
-                _LOG.info(
-                    "[%s] ========== End SmartThings Debug ==========", self.log_id
-                )
+                _LOG.info("[%s] ========== End SmartThings Debug ==========", self.log_id)
 
         except Exception as ex:  # pylint: disable=broad-exception-caught
             _LOG.error(
@@ -1543,9 +1322,7 @@ class SamsungTv(ExternalClientDevice):
                 ex,
             )
 
-    async def query_smartthings_status_direct(
-        self, emit: bool = True
-    ) -> dict[str, Any]:
+    async def query_smartthings_status_direct(self, emit: bool = True) -> dict[str, Any]:
         """
         Query SmartThings status using direct REST API.
 
@@ -1558,20 +1335,15 @@ class SamsungTv(ExternalClientDevice):
         Returns:
             Dictionary with status updates (volume, mute, source, etc.)
         """
-        update = {}
+        update: dict[str, Any] = {}
 
-        if (
-            not self._device_config.smartthings_access_token
-            or not self._smartthings_device_id
-        ):
+        if not self._device_config.smartthings_access_token or not self._smartthings_device_id:
             return update
 
         try:
             # SmartThings API endpoint for device states
             API_BASEURL = "https://api.smartthings.com/v1"
-            API_DEVICE_STATUS = (
-                f"{API_BASEURL}/devices/{self._smartthings_device_id}/states"
-            )
+            API_DEVICE_STATUS = f"{API_BASEURL}/devices/{self._smartthings_device_id}/states"
 
             # Prepare headers
             headers = {
@@ -1622,9 +1394,7 @@ class SamsungTv(ExternalClientDevice):
                     tv_channel = main_component["tvChannel"].get("value", "").strip()
 
                 if "tvChannelName" in main_component:
-                    channel_name = (
-                        main_component["tvChannelName"].get("value", "").strip()
-                    )
+                    channel_name = main_component["tvChannelName"].get("value", "").strip()
 
                 # Build channel string for media title if watching TV
                 if tv_channel or channel_name:
@@ -1646,15 +1416,9 @@ class SamsungTv(ExternalClientDevice):
                 all_apps: dict[str, str] = {}
 
                 if "supportedInputSources" in main_component:
-                    sources_str = main_component["supportedInputSources"].get(
-                        "value", "[]"
-                    )
+                    sources_str = main_component["supportedInputSources"].get("value", "[]")
                     try:
-                        sources_list = (
-                            json.loads(sources_str)
-                            if isinstance(sources_str, str)
-                            else sources_str
-                        )
+                        sources_list = json.loads(sources_str) if isinstance(sources_str, str) else sources_str
                         if isinstance(sources_list, list):
                             for source in sources_list:
                                 if not source:
@@ -1665,10 +1429,7 @@ class SamsungTv(ExternalClientDevice):
                                     continue
 
                                 # HDMI-style sources are handled via supportedInputSourcesMap
-                                if (
-                                    source_name.upper().startswith("HDMI")
-                                    or source_name.upper() == "TV"
-                                ):
+                                if source_name.upper().startswith("HDMI") or source_name.upper() == "TV":
                                     continue
 
                                 all_apps[source_name] = source_name
@@ -1687,14 +1448,10 @@ class SamsungTv(ExternalClientDevice):
                 # the friendly names configured on the TV (e.g. "HDMI2" -> "Sky Q").
                 # These are used to build the SmartThings source mapping.
                 if "supportedInputSourcesMap" in main_component:
-                    sources_map_str = main_component["supportedInputSourcesMap"].get(
-                        "value", "[]"
-                    )
+                    sources_map_str = main_component["supportedInputSourcesMap"].get("value", "[]")
                     try:
                         sources_map = (
-                            json.loads(sources_map_str)
-                            if isinstance(sources_map_str, str)
-                            else sources_map_str
+                            json.loads(sources_map_str) if isinstance(sources_map_str, str) else sources_map_str
                         )
                         if isinstance(sources_map, list):
                             self._set_smartthings_input_mappings(sources_map)
@@ -1725,9 +1482,7 @@ class SamsungTv(ExternalClientDevice):
                     current_source = main_component["inputSource"].get("value")
                     if current_source:
                         current_source = str(current_source)
-                        self._active_source = self._input_source_labels.get(
-                            current_source, current_source
-                        )
+                        self._active_source = self._input_source_labels.get(current_source, current_source)
                         update[MediaAttr.SOURCE] = self._active_source
                         _LOG.debug(
                             "[%s] SmartThings source: %s",
@@ -1763,6 +1518,20 @@ class SamsungTv(ExternalClientDevice):
             )
             return update
 
+    async def _execute_smartthings_command(
+        self,
+        device: Device,
+        capability: Capability,
+        command: Command,
+        arguments: list[Any] | None = None,
+    ) -> None:
+        """Send an existing TV command through the pysmartthings 4.x client."""
+        if self._smartthings_api is None:
+            raise RuntimeError("SmartThings client is not initialized")
+        await self._smartthings_api.execute_device_command(
+            device.device_id, capability, command, component="main", argument=arguments
+        )
+
     async def set_input_source_smartthings(self, source: str) -> bool:
         """
         Set input source using SmartThings Cloud API with KEY command fallback.
@@ -1776,9 +1545,7 @@ class SamsungTv(ExternalClientDevice):
         """
         # Ensure TV is awake (SmartThings needs network connection)
         if self._power_state != MediaStates.ON:
-            _LOG.debug(
-                "[%s] TV is off, waking via WOL before SmartThings command", self.log_id
-            )
+            _LOG.debug("[%s] TV is off, waking via WOL before SmartThings command", self.log_id)
             await self._handle_power_on()
             # Wait for TV to fully wake up
             await asyncio.sleep(3)
@@ -1795,14 +1562,9 @@ class SamsungTv(ExternalClientDevice):
         # Try standard capability first, then Samsung-specific.
         # 'mediaInputSource' is the SmartThings standard; 'samsungvd.mediaInputSource'
         # is Samsung-specific and may return 409 on some models/firmware.
-        for capability in ("mediaInputSource", "samsungvd.mediaInputSource"):
+        for capability in (Capability.MEDIA_INPUT_SOURCE, Capability.SAMSUNG_VD_MEDIA_INPUT_SOURCE):
             try:
-                await device.command(
-                    "main",  # component
-                    capability,
-                    "setInputSource",  # command
-                    [source],  # args
-                )
+                await self._execute_smartthings_command(device, capability, Command.SET_INPUT_SOURCE, [source])
                 _LOG.debug(
                     "[%s] SmartThings: Set input source to %s via %s",
                     self.log_id,
@@ -1846,13 +1608,9 @@ class SamsungTv(ExternalClientDevice):
         }
         key = key_map.get(source.lower())
         if not key:
-            _LOG.warning(
-                "[%s] No KEY fallback available for source '%s'", self.log_id, source
-            )
+            _LOG.warning("[%s] No KEY fallback available for source '%s'", self.log_id, source)
             return False
-        _LOG.debug(
-            "[%s] KEY fallback: sending %s for source '%s'", self.log_id, key, source
-        )
+        _LOG.debug("[%s] KEY fallback: sending %s for source '%s'", self.log_id, key, source)
         await self.send_key(key)
         self._active_source = self._input_source_labels.get(source, source)
         self.push_update()
@@ -1870,22 +1628,13 @@ class SamsungTv(ExternalClientDevice):
         """
         device = await self._get_smartthings_device()
         if not device:
-            _LOG.debug(
-                "[%s] SmartThings device not available for power on", self.log_id
-            )
+            _LOG.debug("[%s] SmartThings device not available for power on", self.log_id)
             return False
 
         try:
             # Use the switch capability to turn on
-            await device.command(
-                "main",  # component
-                "switch",  # capability
-                "on",  # command
-                [],  # no args
-            )
-            _LOG.info(
-                "[%s] SmartThings: Power on command sent successfully", self.log_id
-            )
+            await self._execute_smartthings_command(device, Capability.SWITCH, Command.ON)
+            _LOG.info("[%s] SmartThings: Power on command sent successfully", self.log_id)
             return True
         except Exception as ex:  # pylint: disable=broad-exception-caught
             _LOG.debug(
@@ -1907,12 +1656,7 @@ class SamsungTv(ExternalClientDevice):
 
         try:
             # Use the switch capability to turn off
-            await device.command(
-                "main",  # component
-                "switch",  # capability
-                "off",  # command
-                [],  # no args
-            )
+            await self._execute_smartthings_command(device, Capability.SWITCH, Command.OFF)
             _LOG.info("[%s] SmartThings: Powered off TV", self.log_id)
             return True
         except Exception as ex:  # pylint: disable=broad-exception-caught
@@ -1931,9 +1675,7 @@ class SamsungTv(ExternalClientDevice):
         await self.send_key("KEY_MUTE")
         return True
 
-    async def send_smartthings_command(
-        self, command: str, query_after: bool = False, delay: float = 0.5
-    ) -> bool:
+    async def send_smartthings_command(self, command: str, query_after: bool = False, delay: float = 0.5) -> bool:
         """
         Send a media control command via SmartThings API.
 
@@ -1952,48 +1694,47 @@ class SamsungTv(ExternalClientDevice):
         try:
             match command:
                 case "channel_up":
-                    await device.channel_up()
+                    await self._execute_smartthings_command(device, Capability.TV_CHANNEL, Command.CHANNEL_UP)
                     _LOG.debug("[%s] SmartThings: Channel up", self.log_id)
                 case "channel_down":
-                    await device.channel_down()
+                    await self._execute_smartthings_command(device, Capability.TV_CHANNEL, Command.CHANNEL_DOWN)
                     _LOG.debug("[%s] SmartThings: Channel down", self.log_id)
                 case "volume_up":
-                    await device.volume_up()
+                    await self._execute_smartthings_command(device, Capability.AUDIO_VOLUME, Command.VOLUME_UP)
                     _LOG.debug("[%s] SmartThings: Volume up", self.log_id)
                 case "volume_down":
-                    await device.volume_down()
+                    await self._execute_smartthings_command(device, Capability.AUDIO_VOLUME, Command.VOLUME_DOWN)
                     _LOG.debug("[%s] SmartThings: Volume down", self.log_id)
                 case "mute":
-                    await device.mute()
+                    await self._execute_smartthings_command(device, Capability.AUDIO_MUTE, Command.MUTE)
                     _LOG.debug("[%s] SmartThings: Mute", self.log_id)
                 case "unmute":
-                    await device.unmute()
+                    await self._execute_smartthings_command(device, Capability.AUDIO_MUTE, Command.UNMUTE)
                     _LOG.debug("[%s] SmartThings: Unmute", self.log_id)
                 case "play":
-                    await device.play()
+                    await self._execute_smartthings_command(device, Capability.MEDIA_PLAYBACK, Command.PLAY)
                     _LOG.debug("[%s] SmartThings: Play", self.log_id)
                 case "pause":
-                    await device.pause()
+                    await self._execute_smartthings_command(device, Capability.MEDIA_PLAYBACK, Command.PAUSE)
                     _LOG.debug("[%s] SmartThings: Pause", self.log_id)
                 case "stop":
-                    await device.stop()
+                    await self._execute_smartthings_command(device, Capability.MEDIA_PLAYBACK, Command.STOP)
                     _LOG.debug("[%s] SmartThings: Stop", self.log_id)
                 case "fast_forward":
-                    await device.fast_forward()
+                    await self._execute_smartthings_command(device, Capability.MEDIA_PLAYBACK, Command.FAST_FORWARD)
                     _LOG.debug("[%s] SmartThings: Fast forward", self.log_id)
                 case "rewind":
-                    await device.rewind()
+                    await self._execute_smartthings_command(device, Capability.MEDIA_PLAYBACK, Command.REWIND)
                     _LOG.debug("[%s] SmartThings: Rewind", self.log_id)
                 case "menu" | "tools":
                     # Try using the samsungvd.remoteControl capability with sendKey command
-                    await device.command(
-                        "main", "samsungvd.remoteControl", "sendKey", ["TOOLS"]
+                    # Samsung's sendKey wire command is absent from the 4.x enum.
+                    await self._execute_smartthings_command(
+                        device, Capability.SAMSUNG_VD_REMOTE_CONTROL, cast(Command, "sendKey"), ["TOOLS"]
                     )
                     _LOG.debug("[%s] SmartThings: Sent TOOLS key", self.log_id)
                 case _:
-                    _LOG.warning(
-                        "[%s] Unknown SmartThings command: %s", self.log_id, command
-                    )
+                    _LOG.warning("[%s] Unknown SmartThings command: %s", self.log_id, command)
                     return False
 
             # Query status to get updated info if requested
@@ -2003,9 +1744,7 @@ class SamsungTv(ExternalClientDevice):
 
             return True
         except Exception as ex:  # pylint: disable=broad-exception-caught
-            _LOG.error(
-                "[%s] Error sending %s via SmartThings: %s", self.log_id, command, ex
-            )
+            _LOG.error("[%s] Error sending %s via SmartThings: %s", self.log_id, command, ex)
             return False
 
     async def channel_up_smartthings(self) -> bool:

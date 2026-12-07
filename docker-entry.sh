@@ -1,5 +1,4 @@
 #!/bin/bash
-
-cd /usr/src/app
-pip install --no-cache-dir -q -r requirements.txt
-python intg-samsungtv/driver.py
+set -e
+cd /app
+exec /opt/venv/bin/python -u intg-samsungtv/driver.py "$@"

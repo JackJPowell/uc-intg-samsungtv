@@ -160,6 +160,15 @@ docker run -d \
     restart: unless-stopped
 ```
 
+### Docker upgrades
+
+The image installs runtime dependencies in `/opt/venv` and starts the driver with
+`/opt/venv/bin/python`, independently of a persisted `PATH`. Existing deployments
+with a custom command should remove it or use
+`/opt/venv/bin/python -u intg-samsungtv/driver.py`. Preserve the `/config` volume
+when recreating the container. Update `.python-version` and the Docker base image
+together for future Python upgrades.
+
 ### Install on Remote
 
 - Download tar.gz file from Releases section of this repository
@@ -167,12 +176,20 @@ docker run -d \
 
 ### Setup (For Development)
 
-- Requires Python 3.11
-- Install required libraries:  
-  (using a [virtual environment](https://docs.python.org/3/library/venv.html) is highly recommended)
+Requires Python 3.14 or newer. Use Python 3.14 and [uv](https://docs.astral.sh/uv/). Install the runtime and development tools:
+
 ```shell
-pip3 install -r requirements.txt
+uv sync
 ```
+
+Dependencies are declared in `pyproject.toml`; commit it and `uv.lock` together.
+Use `uv add LIBRARY` or `uv add --dev TOOL` to change dependencies. Commands
+refresh a stale lockfile automatically while retaining compatible locked versions.
+Use `uv lock --upgrade-package PACKAGE` for an intentional upgrade.
+
+Run `./setup.sh` once per clone to enable the version-checking pre-push hook.
+Run `uv run mypy`, `uv run pytest`, `uv run ruff check .`, and
+`uv run ruff format --check .` before pushing.
 
 For running a separate integration driver on your network for Remote Two/3, the configuration in file
 [driver.json](driver.json) needs to be changed:
@@ -185,7 +202,7 @@ For running a separate integration driver on your network for Remote Two/3, the 
 ### Run
 
 ```shell
-UC_CONFIG_HOME=./ python3 intg-samsungtv/driver.py
+UC_CONFIG_HOME=./ uv run python intg-samsungtv/driver.py
 ```
 
 See available [environment variables](https://github.com/unfoldedcircle/integration-python-library#environment-variables)

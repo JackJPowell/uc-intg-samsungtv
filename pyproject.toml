@@ -1,18 +1,58 @@
 [project]
 name = "uc-intg-samsungtv"
-version = "1.5.2"
+version = "1.6.0"
 description = "An Unfolded Circle integration for Samsung TV"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "async-timeout>=5.0.1",
     "pyee>=9.0.0",
     "samsungtvws==3.0.6",
-    "ucapi==0.7.0",
-    "ucapi-framework==1.9.7",
+    "ucapi==0.8.0",
+    "ucapi-framework==1.10.0",
     "wakeonlan>=4.0.0",
     "aiohttp>=3.14.3,<4.0.0",
     "sddp-discovery-protocol==1.5.0",
-    "pysmartthings==0.7.8",
-    "certifi>=2026.7.0"
+    "pysmartthings==4.1.0",
+    "certifi>=2026.11.20"
 ]
+
+[dependency-groups]
+test = ["pytest", "pytest-cov"]
+lint = ["ruff"]
+typing = ["mypy"]
+build = ["pyinstaller>=6,<7"]
+dev = [
+  {include-group = "test"},
+  {include-group = "lint"},
+  {include-group = "typing"},
+  {include-group = "build"},
+]
+
+[tool.ruff]
+# Match the minimum supported version in requires-python (uv uses 3.14 locally).
+target-version = "py314"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["const", "discover", "driver", "media_player", "remote", "select_entity", "sensor", "setup", "tv"]
+
+[tool.mypy]
+python_version = "3.14"
+files = ["intg-samsungtv"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+# These pinned libraries have annotations but do not ship py.typed markers.
+# Analyze their source so application calls are still checked.
+module = ["ucapi", "ucapi.*", "ucapi_framework", "ucapi_framework.*"]
+follow_untyped_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["intg-samsungtv"]

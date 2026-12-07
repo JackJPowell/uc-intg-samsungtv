@@ -8,11 +8,12 @@ import logging
 from typing import Any
 
 import ucapi
-from const import SamsungConfig, SimpleCommands
-from tv import SamsungTv
 from ucapi import EntityTypes, StatusCodes, media_player
 from ucapi.media_player import Attributes, DeviceClasses
 from ucapi_framework import MediaPlayerEntity, create_entity_id
+
+from const import SamsungConfig, SimpleCommands
+from tv import SamsungTv
 
 _LOG = logging.getLogger(__name__)
 
@@ -50,16 +51,14 @@ class SamsungMediaPlayer(MediaPlayerEntity):
         _LOG.debug("SamsungMediaPlayer init")
         entity_id = create_entity_id(EntityTypes.MEDIA_PLAYER, config_device.identifier)
         self.config = config_device
-        self.options = (
-            [
-                SimpleCommands.EXIT.value,
-                SimpleCommands.CH_LIST.value,
-                SimpleCommands.SLEEP.value,
-                SimpleCommands.FORCE_POWER.value,
-            ],
-        )
+        simple_commands = [
+            SimpleCommands.EXIT.value,
+            SimpleCommands.CH_LIST.value,
+            SimpleCommands.SLEEP.value,
+            SimpleCommands.FORCE_POWER.value,
+        ]
         if self.config.supports_art_mode:
-            self.options[0].extend(
+            simple_commands.extend(
                 [
                     SimpleCommands.ART_INFO.value,
                     SimpleCommands.ART_MODE_ON.value,
@@ -86,7 +85,7 @@ class SamsungMediaPlayer(MediaPlayerEntity):
                 Attributes.MEDIA_ARTIST: "",
             },
             device_class=DeviceClasses.TV,
-            options={media_player.Options.SIMPLE_COMMANDS: self.options[0]},
+            options={media_player.Options.SIMPLE_COMMANDS: simple_commands},
             cmd_handler=self.media_player_cmd_handler,
         )
 
@@ -112,7 +111,7 @@ class SamsungMediaPlayer(MediaPlayerEntity):
         entity: MediaPlayerEntity,
         cmd_id: str,
         params: dict[str, Any] | None,
-        websocket,
+        websocket: Any,
     ) -> StatusCodes:
         """
         Media-player entity command handler.
@@ -124,9 +123,7 @@ class SamsungMediaPlayer(MediaPlayerEntity):
         :param params: optional command parameters
         :return: status code of the command. StatusCodes.OK if the command succeeded.
         """
-        _LOG.info(
-            "Got %s command request: %s %s", entity.id, cmd_id, params if params else ""
-        )
+        _LOG.info("Got %s command request: %s %s", entity.id, cmd_id, params if params else "")
 
         if self._device is None:
             _LOG.warning("No Samsung instance for entity: %s", entity.id)

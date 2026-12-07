@@ -15,11 +15,6 @@ from typing import Any
 
 import aiohttp
 import certifi
-from const import (
-    SMARTTHINGS_COORDINATOR_URL,
-    SMARTTHINGS_WORKER_AUTHORIZE,
-    SamsungConfig,
-)
 from samsungtvws import SamsungTVWS
 from ucapi import (
     IntegrationSetupError,
@@ -27,6 +22,12 @@ from ucapi import (
     SetupError,
 )
 from ucapi_framework import BaseSetupFlow
+
+from const import (
+    SMARTTHINGS_COORDINATOR_URL,
+    SMARTTHINGS_WORKER_AUTHORIZE,
+    SamsungConfig,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ _OAUTH_AUTH_SCHEMA = None  # Will be dynamically generated
 class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
     """Setup flow handler for Samsung TV integration."""
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Initialize the setup flow."""
         super().__init__(*args, **kwargs)
         self._oauth_state: str | None = None
@@ -61,9 +62,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
                     "field": {
                         "label": {
                             "value": {
-                                "en": (
-                                    "Please supply the IP address or Hostname of your Samsung TV."
-                                ),
+                                "en": ("Please supply the IP address or Hostname of your Samsung TV."),
                             }
                         }
                     },
@@ -100,7 +99,8 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
             ],
         )
 
-    async def get_additional_configuration_screen(
+    # The pinned framework forwards SetupError too, but omits it from this hook's annotation.
+    async def get_additional_configuration_screen(  # type: ignore[override]
         self, device_config: SamsungConfig, previous_input: dict[str, Any]
     ) -> RequestUserInput | SetupError | None:
         """Honor the first screen's selection and reuse existing authorization."""
@@ -109,9 +109,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
 
         # Reuse only current configuration; fresh setup and reset clear credentials.
         candidates = list(self.config.all())
-        candidates.sort(
-            key=lambda config: config.identifier != device_config.identifier
-        )
+        candidates.sort(key=lambda config: config.identifier != device_config.identifier)
         seen = set()
         uncertain = False
         for existing in candidates:
@@ -138,9 +136,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
 
         # A network/service failure does not prove that authorization was revoked.
         if uncertain:
-            _LOG.warning(
-                "Unable to verify saved SmartThings authorization; retry setup"
-            )
+            _LOG.warning("Unable to verify saved SmartThings authorization; retry setup")
             return SetupError(IntegrationSetupError.OTHER)
         return await self._get_oauth_auth_screen()
 
@@ -149,15 +145,11 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
         ssl_context = ssl.create_default_context(cafile=certifi.where())
         connector = aiohttp.TCPConnector(ssl=ssl_context)
         try:
-            async with aiohttp.ClientSession(
-                connector=connector, timeout=aiohttp.ClientTimeout(total=15)
-            ) as session:
+            async with aiohttp.ClientSession(connector=connector, timeout=aiohttp.ClientTimeout(total=15)) as session:
                 if config.smartthings_access_token:
                     async with session.get(
                         "https://api.smartthings.com/v1/devices",
-                        headers={
-                            "Authorization": f"Bearer {config.smartthings_access_token}"
-                        },
+                        headers={"Authorization": f"Bearer {config.smartthings_access_token}"},
                     ) as response:
                         if response.status == 200:
                             return True
@@ -175,8 +167,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
                         data = await response.json()
                         details = data.get("details", "")
                         if response.status in (400, 401, 403) and (
-                            data.get("error") == "invalid_grant"
-                            or "invalid_grant" in str(details)
+                            data.get("error") == "invalid_grant" or "invalid_grant" in str(details)
                         ):
                             return False
                         return None
@@ -186,38 +177,27 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
                     expires_at = int(time.time()) + int(tokens.get("expires_in", 86400))
                     old_refresh_token = config.smartthings_refresh_token
                     config.smartthings_access_token = tokens["access_token"]
-                    config.smartthings_refresh_token = (
-                        tokens.get("refresh_token") or old_refresh_token
-                    )
+                    config.smartthings_refresh_token = tokens.get("refresh_token") or old_refresh_token
                     config.smartthings_token_expires = expires_at
 
                 # Keep TVs sharing this grant in sync when the refresh token rotates.
                 for existing in self.config.all():
                     if (
                         existing.smartthings_refresh_token == old_refresh_token
-                        and existing.smartthings_worker_url
-                        == config.smartthings_worker_url
+                        and existing.smartthings_worker_url == config.smartthings_worker_url
                     ):
-                        existing.smartthings_access_token = (
-                            config.smartthings_access_token
-                        )
-                        existing.smartthings_refresh_token = (
-                            config.smartthings_refresh_token
-                        )
+                        existing.smartthings_access_token = config.smartthings_access_token
+                        existing.smartthings_refresh_token = config.smartthings_refresh_token
                         existing.smartthings_token_expires = expires_at
                 for existing in self.config.all():
                     if (
-                        existing.smartthings_refresh_token
-                        == config.smartthings_refresh_token
-                        and existing.smartthings_worker_url
-                        == config.smartthings_worker_url
+                        existing.smartthings_refresh_token == config.smartthings_refresh_token
+                        and existing.smartthings_worker_url == config.smartthings_worker_url
                     ):
                         self.config.update(existing)
                 return True
-        except (aiohttp.ClientError, TimeoutError, ValueError, TypeError):
-            _LOG.warning(
-                "Could not validate or refresh saved SmartThings authorization"
-            )
+        except aiohttp.ClientError, TimeoutError, ValueError, TypeError:
+            _LOG.warning("Could not validate or refresh saved SmartThings authorization")
             return None
 
     async def handle_additional_configuration_response(
@@ -264,13 +244,15 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
                 _LOG.info("Storing SmartThings OAuth tokens")
 
                 # Persist SmartThings tokens on the current pending config as well.
-                self._pending_device_config.smartthings_access_token = access_token  # type: ignore
-                self._pending_device_config.smartthings_refresh_token = refresh_token  # type: ignore
-                self._pending_device_config.smartthings_token_expires = expires_at  # type: ignore
+                pending_config = self._pending_device_config
+                if pending_config is None:
+                    _LOG.error("Missing pending device configuration")
+                    return SetupError(IntegrationSetupError.OTHER)
+                pending_config.smartthings_access_token = access_token
+                pending_config.smartthings_refresh_token = refresh_token
+                pending_config.smartthings_token_expires = expires_at
                 if self._assigned_worker_url:
-                    self._pending_device_config.smartthings_worker_url = (
-                        self._assigned_worker_url
-                    )  # type: ignore[union-attr]
+                    pending_config.smartthings_worker_url = self._assigned_worker_url
 
                 return None  # Save and complete
 
@@ -294,9 +276,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
                 "field": {
                     "label": {
                         "value": {
-                            "en": (
-                                "Enable SmartThings for features like input source control and power management. "
-                            )
+                            "en": ("Enable SmartThings for features like input source control and power management. ")
                         }
                     }
                 },
@@ -308,9 +288,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
             },
         ]
 
-    async def prepare_input_from_discovery(
-        self, discovered: Any, additional_input: dict[str, Any]
-    ) -> dict[str, Any]:
+    async def prepare_input_from_discovery(self, discovered: Any, additional_input: dict[str, Any]) -> dict[str, Any]:
         """Map a discovered Samsung TV to the input_values format expected by query_device."""
         _LOG.debug(
             "Preparing input from discovered device: name=%s, address=%s, identifier=%s, additional_input=%s",
@@ -324,9 +302,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
             "enable_smartthings": additional_input.get("enable_smartthings", False),
         }
 
-    async def query_device(
-        self, input_values: dict[str, Any]
-    ) -> RequestUserInput | SamsungConfig | SetupError:
+    async def query_device(self, input_values: dict[str, Any]) -> RequestUserInput | SamsungConfig | SetupError:
         """
         Process user data response from the first setup process screen.
 
@@ -362,11 +338,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
             _LOG.info("Samsung TV info: %s", info)
 
             # if we are adding a new device: make sure it's not already configured
-            if (
-                self._add_mode
-                and self.config is not None
-                and self.config.contains(info.get("identifier", ""))
-            ):
+            if self._add_mode and self.config is not None and self.config.contains(info.get("identifier", "")):
                 _LOG.info(
                     "Skipping found device %s: already configured",
                     info.get("device").get("name"),  # type: ignore[union-attr]
@@ -433,7 +405,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
                         error_data = await response.json()
                         if isinstance(error_data, dict) and error_data.get("error"):
                             reason = str(error_data["error"])[:300]
-                    except (aiohttp.ClientError, ValueError):
+                    except aiohttp.ClientError, ValueError:
                         reason = "Worker returned a non-JSON error response"
                     _LOG.error(
                         "Failed to get auth URL from worker: %d (%s)",
@@ -486,9 +458,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
             _LOG.error("Error getting OAuth authorization URL: %s", err, exc_info=True)
             return SetupError(IntegrationSetupError.OTHER)
 
-    def _get_smartthings_unavailable_screen(
-        self, *, at_capacity: bool
-    ) -> RequestUserInput:
+    def _get_smartthings_unavailable_screen(self, *, at_capacity: bool) -> RequestUserInput:
         """Explain why authorization is unavailable and offer setup without it."""
         if at_capacity:
             message = (
@@ -507,11 +477,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
                 "You can complete TV setup without SmartThings and enable it later."
             )
         return RequestUserInput(
-            {
-                "en": "SmartThings slots full"
-                if at_capacity
-                else "SmartThings unavailable"
-            },
+            {"en": "SmartThings slots full" if at_capacity else "SmartThings unavailable"},
             [
                 {
                     "id": "smartthings_unavailable_info",

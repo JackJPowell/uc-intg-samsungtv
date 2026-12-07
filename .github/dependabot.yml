@@ -6,15 +6,6 @@ updates:
     schedule:
       interval: "weekly"
 
-  # Builds use requirements.txt; also check the lint dependencies.
-  - package-ecosystem: "pip"
-    directory: "/"
-    exclude-paths:
-      - "pyproject.toml"
-      - "uv.lock"
-    schedule:
-      interval: "weekly"
-
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
