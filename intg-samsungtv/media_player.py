@@ -145,6 +145,12 @@ class SamsungMediaPlayer(MediaPlayerEntity):
                 case media_player.Commands.VOLUME_DOWN:
                     # Use local control for fast response (SmartThings queries status after)
                     await self._device.send_key("KEY_VOLDOWN")
+                case media_player.Commands.VOLUME:
+                    volume = (params or {}).get("volume")
+                    if type(volume) is not int or not 0 <= volume <= 100:
+                        return StatusCodes.BAD_REQUEST
+                    if not await self._device.set_volume(volume):
+                        return StatusCodes.SERVICE_UNAVAILABLE
                 case media_player.Commands.MUTE_TOGGLE:
                     # Use smart mute toggle (uses SmartThings state when available)
                     await self._device.mute_toggle()

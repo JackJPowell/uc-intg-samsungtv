@@ -74,8 +74,8 @@ There are a few different ways to provide feedback:
 
 ### Building and releasing
 
-The release workflow calls the same `uc-intg-build@v1` workflow as `uc-intg-demo`.
-It runs the configured pytest, Ruff, and mypy checks and builds a native ARM64
+The release workflow calls `uc-intg-build@v1.0.1`, which detects ty from the typing dependency group and configuration.
+It runs the configured pytest, Ruff, and ty checks and builds a native ARM64
 PyInstaller archive for the glibc 2.38 target, plus the existing amd64/arm64 Docker
 image `ghcr.io/<owner>/uc-intg-samsungtv`. Archive names are supplied by the shared
 workflow; the installer layout remains `driver.json` and `bin/driver` with its

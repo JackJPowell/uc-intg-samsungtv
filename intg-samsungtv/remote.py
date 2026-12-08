@@ -102,7 +102,9 @@ class SamsungRemote(RemoteEntity):
             repeat = self.get_int_param("repeat", params, 1)
 
         for _i in range(repeat):
-            await self.handle_command(cmd_id, params)
+            result = await self.handle_command(cmd_id, params)
+            if result != StatusCodes.OK:
+                return result
         return StatusCodes.OK
 
     async def handle_command(self, cmd_id: str, params: dict[str, Any] | None = None) -> StatusCodes:
@@ -118,10 +120,13 @@ class SamsungRemote(RemoteEntity):
         match cmd_id:
             case Commands.ON:
                 await client.toggle_power(True)
+                return StatusCodes.OK
             case Commands.OFF:
                 await client.toggle_power(False)
+                return StatusCodes.OK
             case Commands.TOGGLE:
                 await client.toggle_power()
+                return StatusCodes.OK
 
         if params is None:
             return StatusCodes.BAD_REQUEST
@@ -151,6 +156,12 @@ class SamsungRemote(RemoteEntity):
                         case media_player.Commands.VOLUME_DOWN | media_player.Commands.VOLUME_DOWN.value:
                             # Use local control for fast response (SmartThings queries status after)
                             await client.send_key("KEY_VOLDOWN", hold_time=hold)
+                        case media_player.Commands.VOLUME | media_player.Commands.VOLUME.value:
+                            volume = params.get("volume")
+                            if type(volume) is not int or not 0 <= volume <= 100:
+                                return StatusCodes.BAD_REQUEST
+                            if not await client.set_volume(volume):
+                                return StatusCodes.SERVICE_UNAVAILABLE
                         case media_player.Commands.MUTE_TOGGLE | media_player.Commands.MUTE_TOGGLE.value:
                             # Use local control for fast response (SmartThings queries status after)
                             await client.mute_toggle()
@@ -169,12 +180,12 @@ class SamsungRemote(RemoteEntity):
                         case media_player.Commands.CURSOR_RIGHT | media_player.Commands.CURSOR_RIGHT.value:
                             await client.send_key("KEY_RIGHT", hold_time=hold)
                         case media_player.Commands.FAST_FORWARD | media_player.Commands.FAST_FORWARD.value:
-                            # Use SmartThings (local KEY_FF doesn't work correctly)
-                            if not await client.send_smartthings_command("fast_forward"):
+                            # SmartThings handles clicks; only local keys support a timed hold.
+                            if hold or not await client.send_smartthings_command("fast_forward"):
                                 await client.send_key("KEY_FF", hold_time=hold)
                         case media_player.Commands.REWIND | media_player.Commands.REWIND.value:
-                            # Use SmartThings (local KEY_REWIND doesn't work correctly)
-                            if not await client.send_smartthings_command("rewind"):
+                            # SmartThings handles clicks; only local keys support a timed hold.
+                            if hold or not await client.send_smartthings_command("rewind"):
                                 await client.send_key("KEY_REWIND", hold_time=hold)
                         case media_player.Commands.CURSOR_ENTER | media_player.Commands.CURSOR_ENTER.value | "enter":
                             await client.send_key("KEY_ENTER", hold_time=hold)

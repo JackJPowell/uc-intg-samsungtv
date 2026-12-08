@@ -94,6 +94,36 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(result, SetupError)
         self.flow._get_oauth_auth_screen.assert_not_awaited()
 
+    async def test_framework_forwards_authorization_error_without_saving(self):
+        self.flow._validate_smartthings_tokens = AsyncMock(return_value=None)
+        result = await self.flow._finalize_device_setup(tv("new"), {"enable_smartthings": True})
+        self.assertIsInstance(result, SetupError)
+        self.config.add_or_update.assert_not_called()
+
+    async def test_query_device_rejects_invalid_metadata(self):
+        for metadata in ({}, {"device": None}, {"device": []}, {"device": {}}, {"device": {"name": 42}}):
+            with self.subTest(metadata=metadata), patch.object(setup, "SamsungTVWS") as client:
+                client.return_value.rest_device_info.return_value = metadata
+                self.flow._add_mode = False
+                result = await self.flow.query_device({"address": "192.0.2.1"})
+                self.assertIsInstance(result, SetupError)
+                client.return_value.close.assert_called_once()
+
+    async def test_query_device_preserves_valid_metadata(self):
+        with patch.object(setup, "SamsungTVWS") as client:
+            client.return_value.rest_device_info.return_value = {
+                "id": "tv-id",
+                "device": {"name": "[TV] Living &quot;Room&quot;", "wifiMac": "AA:BB:CC:DD:EE:FF", "PowerState": "on"},
+            }
+            client.return_value.token = "token"
+            self.flow._add_mode = False
+            result = await self.flow.query_device({"address": "192.0.2.1"})
+        self.assertIsInstance(result, SamsungConfig)
+        self.assertEqual(result.identifier, "tv-id")
+        self.assertEqual(result.name, 'Living "Room"')
+        self.assertEqual(result.mac_address, "AA:BB:CC:DD:EE:FF")
+        self.assertTrue(result.reports_power_state)
+
     async def test_fresh_setup_clears_tokens(self):
         self.config.clear.side_effect = self.devices.clear
         self.flow._build_restore_prompt_screen = AsyncMock(return_value=RequestUserInput({"en": "Restore"}, []))

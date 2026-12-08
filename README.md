@@ -93,12 +93,30 @@ Remote Commands:
 
 - For some devices a full list of applications may not be available. By using the send_command option and adding APP_<app_id> you can invoke the application, i.e. to launch Youtube use APP_111299001912. A list of known app_ids to try are available [here](https://github.com/tavicu/homebridge-samsung-tizen/issues/26#issuecomment-447424879)
 
+### Held remote commands
+
+The Remote entity accepts a fixed hold duration in milliseconds. For example,
+`remote.send_cmd` with parameters `{"command": "fast_forward", "hold": 800}`
+sends a local Samsung key press, waits 800 ms, then sends its release. This also
+works with `rewind`, navigation commands, and raw keys such as
+`{"command": "button_KEY_ENTER", "hold": 800}`. TV and app support varies.
+
+The [Remote entity API](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_remote.md#commands)
+provides a duration, but no physical button-release event. A long-press mapping
+can send a command with a fixed duration; it cannot track how long your finger
+remains on the button. Repeated clicks are not interpreted as a continuous hold.
+
 ### SmartThings Cloud Integration (Optional)
 
 The integration supports **optional** SmartThings Cloud API integration for features not available via the local WebSocket API:
 
 **Benefits:**
-- **Input Source Control**: Set HDMI inputs (HDMI1, HDMI2, HDMI3, HDMI4) which are not supported by the local API
+- **Input Source Control**: Set HDMI inputs (HDMI1, HDMI2, HDMI3, HDMI4) through
+  SmartThings. Local TV/HDMI keys remain available as a fallback, but support varies by model.
+- **Absolute Volume**: Set volume from 0 to 100 using the media-player slider or
+  `remote.send_cmd` with `{"command": "volume", "volume": 25}`. Requires the
+  selected SmartThings device to support `audioVolume.setVolume`. Reported volume
+  comes from that TV's SmartThings state, which may differ from a connected soundbar.
 - Automatic Wake-on-LAN when needed (TV must be network-connected for SmartThings to reach it)
 
 **Setup:**
@@ -188,7 +206,7 @@ refresh a stale lockfile automatically while retaining compatible locked version
 Use `uv lock --upgrade-package PACKAGE` for an intentional upgrade.
 
 Run `./setup.sh` once per clone to enable the version-checking pre-push hook.
-Run `uv run mypy`, `uv run pytest`, `uv run ruff check .`, and
+Run `uv run ty check`, `uv run pytest`, `uv run ruff check .`, and
 `uv run ruff format --check .` before pushing.
 
 For running a separate integration driver on your network for Remote Two/3, the configuration in file

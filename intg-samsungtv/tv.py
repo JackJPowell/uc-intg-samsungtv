@@ -61,6 +61,7 @@ class SamsungTv(ExternalClientDevice):
         self._end_of_power_on: datetime | None = None
         self._active_source: str = ""
         self._power_on_task: asyncio.Task | None = None
+        self._power_command_lock = asyncio.Lock()
         self._power_state: MediaStates | None = None
         self._device_uuid: str | None = None  # TV's UUID from REST API (duid)
         self._muted: bool | None = None  # Mute state from SmartThings
@@ -279,6 +280,11 @@ class SamsungTv(ExternalClientDevice):
                     ex,
                 )
                 return False
+
+        # These sources are advertised even without SmartThings. Keep the
+        # local key fallback reachable instead of treating them as unknown apps.
+        if source_id.lower() in {"dtv", "hdmi", "hdmi1", "hdmi2", "hdmi3", "hdmi4"}:
+            return await self._set_input_source_key_fallback(source_id)
 
         if app_name not in self._app_list:
             _LOG.warning("[%s] Unknown app/input '%s' in select_option", self.log_id, app_name)
@@ -800,6 +806,11 @@ class SamsungTv(ExternalClientDevice):
         )
 
     async def toggle_power(self, power: bool | None = None) -> None:
+        """Serialize power requests so overlapping activities cannot send two toggles."""
+        async with self._power_command_lock:
+            await self._toggle_power(power)
+
+    async def _toggle_power(self, power: bool | None = None) -> None:
         """
         Handle power state change.
 
@@ -807,6 +818,9 @@ class SamsungTv(ExternalClientDevice):
         REST API to determine actual power state. Older TVs use network connection.
         """
         if self.power_off_in_progress:
+            if power is False:
+                _LOG.debug("[%s] Already powering off, ignoring repeated off command", self.log_id)
+                return
             _LOG.debug(
                 "[%s] TV is powering off, canceling and attempting power on",
                 self.log_id,
@@ -869,6 +883,9 @@ class SamsungTv(ExternalClientDevice):
 
     async def _handle_power_off(self) -> None:
         """Handle turning the TV off."""
+        if self._power_state in (MediaStates.OFF, MediaStates.STANDBY):
+            _LOG.debug("[%s] Device is already off or in standby", self.log_id)
+            return
         # Use SmartThings if available for more reliable power off
         if self._smartthings_api and self._smartthings_device_id:
             _LOG.debug("[%s] Using SmartThings to turn off", self.log_id)
@@ -908,7 +925,7 @@ class SamsungTv(ExternalClientDevice):
 
         for i in range(8):
             _LOG.debug("[%s] Sending magic packet (%s/8)", self.log_id, i + 1)
-            wakeonlan.send_magic_packet(self._device_config.mac_address)
+            wakeonlan.wake(self._device_config.mac_address)
             await asyncio.sleep(2)
 
             # Check if TV has powered on
@@ -1168,10 +1185,12 @@ class SamsungTv(ExternalClientDevice):
                 _LOG.info("[%s] Attempting to re-discover SmartThings device", self.log_id)
                 self._smartthings_device_id = None
                 if await self._discover_smartthings_device():
+                    # Discovery mutates the cached ID; discard the earlier None narrowing.
+                    rediscovered_id = cast(str | None, self._smartthings_device_id)
                     # Retry lookup with a fresh device list and the new ID.
                     devices = await self._smartthings_api.get_devices()
                     device = next(
-                        (d for d in devices if d.device_id == self._smartthings_device_id),
+                        (d for d in devices if d.device_id == rediscovered_id),
                         None,
                     )
                     if device:
@@ -1661,6 +1680,22 @@ class SamsungTv(ExternalClientDevice):
             return True
         except Exception as ex:  # pylint: disable=broad-exception-caught
             _LOG.error("[%s] Error powering off via SmartThings: %s", self.log_id, ex)
+            return False
+
+    async def set_volume(self, volume: int) -> bool:
+        """Set absolute volume through SmartThings, which supports values from 0 to 100."""
+        if type(volume) is not int or not 0 <= volume <= 100:
+            return False
+        device = await self._get_smartthings_device()
+        if device is None:
+            return False
+        try:
+            await self._execute_smartthings_command(device, Capability.AUDIO_VOLUME, Command.SET_VOLUME, [volume])
+            await asyncio.sleep(0.3)
+            await self.query_smartthings_status_direct(emit=True)
+            return True
+        except Exception as ex:  # pylint: disable=broad-exception-caught
+            _LOG.warning("[%s] Failed to set volume: %s", self.log_id, ex)
             return False
 
     async def mute_toggle(self) -> bool:

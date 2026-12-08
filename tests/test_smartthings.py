@@ -220,3 +220,24 @@ class SmartThingsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.tv.smartthings_connection_status, "disconnected")
         self.session.close.assert_awaited_once()
         self.assertIsNone(self.tv._smartthings_session)
+
+    async def test_absolute_volume_wire_payload_and_refresh(self):
+        self.session.request.side_effect = [response(self.devices), response({})]
+        with (
+            patch("tv.asyncio.sleep", new_callable=AsyncMock),
+            patch.object(self.tv, "query_smartthings_status_direct", new_callable=AsyncMock) as query,
+        ):
+            self.assertTrue(await self.tv.set_volume(25))
+        self.assertEqual(
+            self.session.request.call_args.kwargs["json"],
+            {
+                "commands": [
+                    {"component": "main", "capability": "audioVolume", "command": "setVolume", "arguments": [25]}
+                ]
+            },
+        )
+        query.assert_awaited_once_with(emit=True)
+
+    async def test_absolute_volume_failure_is_reported(self):
+        self.session.request.side_effect = [response(self.devices), response({}, 500)]
+        self.assertFalse(await self.tv.set_volume(25))

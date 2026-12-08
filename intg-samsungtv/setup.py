@@ -100,7 +100,7 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
         )
 
     # The pinned framework forwards SetupError too, but omits it from this hook's annotation.
-    async def get_additional_configuration_screen(  # type: ignore[override]
+    async def get_additional_configuration_screen(  # ty: ignore[incompatible-method-override]
         self, device_config: SamsungConfig, previous_input: dict[str, Any]
     ) -> RequestUserInput | SetupError | None:
         """Honor the first screen's selection and reuse existing authorization."""
@@ -330,9 +330,15 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
             )
 
             info = tv.rest_device_info()
+            token = tv.token or ""
             tv.close()
 
-            if info and info.get("device", None).get("PowerState", None) is not None:  # type: ignore[union-attr]
+            device_info = info.get("device")
+            if not isinstance(device_info, dict):
+                _LOG.error("Samsung TV at %s returned no device metadata", ip)
+                return SetupError(IntegrationSetupError.OTHER)
+
+            if device_info.get("PowerState") is not None:
                 reports_power_state = True
 
             _LOG.info("Samsung TV info: %s", info)
@@ -341,11 +347,14 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
             if self._add_mode and self.config is not None and self.config.contains(info.get("identifier", "")):
                 _LOG.info(
                     "Skipping found device %s: already configured",
-                    info.get("device").get("name"),  # type: ignore[union-attr]
+                    device_info.get("name"),
                 )
                 return SetupError(IntegrationSetupError.OTHER)
             # HTML-decode the name to convert entities like &quot; to actual quotes
-            raw_name = info.get("device").get("name")  # type: ignore[union-attr]
+            raw_name = device_info.get("name")
+            if not isinstance(raw_name, str):
+                _LOG.error("Samsung TV at %s returned no valid device name", ip)
+                return SetupError(IntegrationSetupError.OTHER)
             decoded_name = html.unescape(raw_name)
             name = re.sub(r"^\[TV\] ", "", decoded_name)
 
@@ -356,9 +365,9 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
             self._device_info = {
                 "identifier": identifier,
                 "name": name,
-                "token": tv.token,
+                "token": token,
                 "address": ip,
-                "mac_address": info.get("device").get("wifiMac"),  # type: ignore[union-attr]
+                "mac_address": device_info.get("wifiMac"),
                 "reports_power_state": reports_power_state,
             }
 
@@ -372,11 +381,9 @@ class SamsungSetupFlow(BaseSetupFlow[SamsungConfig]):
             return SamsungConfig(
                 identifier=identifier,
                 name=name,
-                token=tv.token,  # type: ignore
+                token=token,
                 address=ip,
-                mac_address=info.get("device").get(  # type: ignore
-                    "wifiMac"
-                ),  # Both wired and wireless use the same key
+                mac_address=device_info.get("wifiMac"),  # Both wired and wireless use the same key
                 reports_power_state=reports_power_state,
             )
 

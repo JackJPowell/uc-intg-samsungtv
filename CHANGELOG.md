@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## 1.6.2
+
+### Fixed
+
+- Restored local TV/HDMI source selection when SmartThings input mappings are unavailable.
+- Prevented repeated or concurrent Off commands from toggling the TV back on.
+- Remote power commands return their actual result instead of discarding it.
+- Connected absolute-volume commands to SmartThings `audioVolume.setVolume`.
+- Explicit fast-forward and rewind hold durations use local Press/Release even with SmartThings enabled.
+
 ## v1.6.0 - 2026-12-07
 
 ### Changed
