@@ -931,7 +931,7 @@ wheels = [
 
 [[package]]
 name = "uc-intg-samsungtv"
-version = "1.6.2"
+version = "1.6.3"
 source = { virtual = "." }
 dependencies = [
     { name = "aiohttp" },

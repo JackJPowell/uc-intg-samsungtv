@@ -61,6 +61,8 @@ class SamsungTv(ExternalClientDevice):
         self._end_of_power_on: datetime | None = None
         self._active_source: str = ""
         self._power_on_task: asyncio.Task | None = None
+        self._smartthings_power_on_task: asyncio.Task | None = None
+        self._power_on_timer: asyncio.TimerHandle | None = None
         self._power_command_lock = asyncio.Lock()
         self._power_state: MediaStates | None = None
         self._device_uuid: str | None = None  # TV's UUID from REST API (duid)
@@ -101,6 +103,8 @@ class SamsungTv(ExternalClientDevice):
     @property
     def state(self) -> MediaStates | None:
         """Return the device state."""
+        if self.power_on_in_progress:
+            return MediaStates.ON
         if self._power_state is None:
             return MediaStates.OFF
         return self._power_state
@@ -320,11 +324,15 @@ class SamsungTv(ExternalClientDevice):
     @property
     def power_on_in_progress(self) -> bool:
         """Return if power on has been recently requested."""
-        return self._end_of_power_on is not None and self._end_of_power_on > datetime.now(UTC)
+        return (
+            self._end_of_power_on is not None and self._end_of_power_on > datetime.now(UTC)
+        ) or (self._power_on_task is not None and not self._power_on_task.done())
 
     @property
     def power_state(self) -> MediaStates | None:
         """Return the current power state."""
+        if self.power_on_in_progress:
+            return MediaStates.ON
         if self._power_state is None:
             return MediaStates.OFF
         return self._power_state
@@ -565,6 +573,7 @@ class SamsungTv(ExternalClientDevice):
         For a TV, disconnecting means it's off, not unavailable.
         """
         _LOG.debug("[%s] Disconnecting from device", self.log_id)
+        await self._cancel_power_on()
 
         # Disconnect the client
         if self._client:
@@ -581,17 +590,29 @@ class SamsungTv(ExternalClientDevice):
 
     async def close(self) -> None:
         """Close the connection."""
-        # Cancel power on task if running
-        if self._power_on_task and not self._power_on_task.done():
-            self._power_on_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._power_on_task
-        self._power_on_task = None
+        await self._cancel_power_on()
 
         # Close connection
         if self._client:
             await self._client.close()
             self._client = None
+
+    async def _cancel_power_on(self) -> None:
+        """Cancel an obsolete wake when powering off or closing the device."""
+        if self._power_on_timer:
+            self._power_on_timer.cancel()
+            self._power_on_timer = None
+        self._end_of_power_on = None
+        if self._power_on_task and not self._power_on_task.done():
+            self._power_on_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._power_on_task
+        self._power_on_task = None
+        if self._smartthings_power_on_task and not self._smartthings_power_on_task.done():
+            self._smartthings_power_on_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._smartthings_power_on_task
+        self._smartthings_power_on_task = None
 
     async def check_connection_and_reconnect(self) -> None:
         """Check if the connection is alive and reconnect if not."""
@@ -817,72 +838,96 @@ class SamsungTv(ExternalClientDevice):
         Frame TVs maintain network connection even when off/in standby, so we use
         REST API to determine actual power state. Older TVs use network connection.
         """
-        if self.power_off_in_progress:
-            if power is False:
-                _LOG.debug("[%s] Already powering off, ignoring repeated off command", self.log_id)
-                return
-            _LOG.debug(
-                "[%s] TV is powering off, canceling and attempting power on",
-                self.log_id,
-            )
-            await self.send_key("KEY_POWER")
-            self._end_of_power_off = None
-            self._power_on_task = asyncio.create_task(self.power_on_wol())
-            self._power_state = MediaStates.ON
-            self.push_update()
+        if self.power_off_in_progress and power is False:
+            _LOG.debug("[%s] Already powering off, ignoring repeated off command", self.log_id)
             return
 
         if self.power_on_in_progress:
-            _LOG.debug("[%s] TV is powering on, ignoring power command", self.log_id)
-            return
+            if power is True:
+                _LOG.debug("[%s] Already powering on, ignoring repeated on command", self.log_id)
+                return
+            # An opposite request (including Toggle) supersedes the wake now.
+            # Stop WOL/cloud work before it can undo the new Off request.
+            power = False
 
         # Determine target power state
         if power is None:
-            self.get_power_state()
-            power = self._power_state in [MediaStates.OFF, MediaStates.STANDBY]
+            self.get_power_state(emit=False)
+            power = self.power_off_in_progress or self._power_state in [MediaStates.OFF, MediaStates.STANDBY]
 
         if power:
             # === POWER ON ===
             await self._handle_power_on()
         else:
             # === POWER OFF ===
+            await self._cancel_power_on()
             await self._handle_power_off()
 
         self.push_update()
 
     async def _handle_power_on(self) -> None:
         """Handle turning the TV on."""
-        # For all TVs, check current power state
-        # REST API should work for both old and new TVs
+        if self.power_on_in_progress:
+            return
+        # Preserve the shutdown grace while reading: a lingering socket must not
+        # be mistaken for an already awake TV when reversing a recent shutdown.
+        reversing_shutdown = self.power_off_in_progress
+        self.get_power_state(emit=False)
         if self._power_state == MediaStates.ON:
+            self._end_of_power_off = None
             _LOG.debug("[%s] Device is already fully ON", self.log_id)
             return
-        elif self._power_state == MediaStates.STANDBY:
-            # TV is in standby/art mode - just send power key
-            _LOG.debug("[%s] Device in STANDBY, sending KEY_POWER", self.log_id)
-            await self.send_key("KEY_POWER")
-            self._power_state = MediaStates.ON
-        else:
-            # TV is completely off - try SmartThings first if configured, then WOL
-            # The WOL loop will detect when TV is on regardless of which method works
-            if self._smartthings_api:
-                _LOG.debug(
-                    "[%s] Device is OFF, trying SmartThings power on (non-blocking)",
-                    self.log_id,
-                )
-                # Fire off SmartThings power on but don't wait for it
-                # Some TVs support it, some don't - WOL will be our reliable fallback
-                asyncio.create_task(self.power_on_smartthings())
 
-            # Always start WOL sequence - it will detect when TV is on
-            # (either from SmartThings or from WOL itself)
-            _LOG.debug("[%s] Device is OFF, initiating Wake-on-LAN", self.log_id)
-            self._end_of_power_on = datetime.now(UTC) + timedelta(seconds=17)
-            self._power_on_task = asyncio.create_task(self.power_on_wol())
-            self._power_state = MediaStates.ON
+        # Remember the On target while waking so repeated On requests cannot
+        # toggle twice on a lagging observation. Off/Toggle can interrupt it.
+        self._end_of_power_on = datetime.now(UTC) + timedelta(seconds=17)
+        if self._power_on_timer:
+            self._power_on_timer.cancel()
+        self._power_on_timer = asyncio.get_running_loop().call_later(17, self._finish_power_on)
+        if reversing_shutdown:
+            # The API may still accept keys before the TV can wake via WOL.
+            # Keep the grace active during reconciliation so a lingering socket
+            # on older TVs is not mistaken for proof that the screen is On.
+            await self.check_connection_and_reconnect()
+            self.get_power_state(emit=False)
+            if self._power_state != MediaStates.ON and self.check_client_connected():
+                await self.send_key("KEY_POWER")
+            self._end_of_power_off = None
+        elif self._power_state == MediaStates.STANDBY:
+            if await self._send_power_key_if_state(MediaStates.STANDBY):
+                self._power_state = MediaStates.ON
+                return
+            if self._power_state == MediaStates.ON:
+                return
+
+        # Keep the existing WOL fallback after shutdown cancellation.
+        if self._smartthings_api and not reversing_shutdown:
+            self._smartthings_power_on_task = asyncio.create_task(self.power_on_smartthings())
+        _LOG.debug("[%s] Initiating Wake-on-LAN", self.log_id)
+        self._power_on_task = asyncio.create_task(self.power_on_wol())
+
+    def _finish_power_on(self) -> None:
+        """Publish a fresh observation when the startup guard expires."""
+        if self._power_on_task and not self._power_on_task.done():
+            self._power_on_timer = asyncio.get_running_loop().call_later(1, self._finish_power_on)
+            return
+        self._power_on_timer = None
+        self._end_of_power_on = None
+        self.get_power_state()
+
+    async def _send_power_key_if_state(self, expected: MediaStates) -> bool:
+        """Reconcile state after reconnecting before sending a power toggle."""
+        await self.check_connection_and_reconnect()
+        self.get_power_state(emit=False)
+        if self._power_state != expected or not self.check_client_connected():
+            _LOG.debug("[%s] Skipping power toggle after state reconciliation", self.log_id)
+            return False
+        await self.send_key("KEY_POWER")
+        return True
 
     async def _handle_power_off(self) -> None:
         """Handle turning the TV off."""
+        self.get_power_state(emit=False)
         if self._power_state in (MediaStates.OFF, MediaStates.STANDBY):
             _LOG.debug("[%s] Device is already off or in standby", self.log_id)
             return
@@ -893,10 +938,12 @@ class SamsungTv(ExternalClientDevice):
             if not success:
                 # Fallback to KEY_POWER if SmartThings fails
                 _LOG.warning("[%s] SmartThings power off failed, using KEY_POWER", self.log_id)
-                await self.send_key("KEY_POWER")
+                if not await self._send_power_key_if_state(MediaStates.ON):
+                    return
         else:
             _LOG.debug("[%s] Sending KEY_POWER to turn off", self.log_id)
-            await self.send_key("KEY_POWER")
+            if not await self._send_power_key_if_state(MediaStates.ON):
+                return
 
         if self.device_config.supports_art_mode:
             # Frame TVs with art mode - power off enters art mode/standby
@@ -952,10 +999,18 @@ class SamsungTv(ExternalClientDevice):
                 self._power_state,
             )
 
-        self._end_of_power_on = None
+        if self._power_on_task is asyncio.current_task():
+            self._power_on_task = None
+        # A failed wake can report OFF immediately. A successful wake keeps the
+        # On target briefly to deduplicate requests on lagging observations.
+        if self._power_state != MediaStates.ON:
+            self._end_of_power_on = None
+            if self._power_on_timer:
+                self._power_on_timer.cancel()
+                self._power_on_timer = None
         self.push_update()
 
-    def get_power_state(self) -> None:
+    def get_power_state(self, *, emit: bool = True) -> None:
         """
         Return the power status of the device.
 
@@ -973,7 +1028,6 @@ class SamsungTv(ExternalClientDevice):
                 match power_state:
                     case "on":
                         self._power_state = MediaStates.ON
-                        self._end_of_power_on = None
                         _LOG.debug("[%s] REST API reports: ON", self.log_id)
                     case "standby":
                         self._power_state = MediaStates.STANDBY
@@ -1017,12 +1071,12 @@ class SamsungTv(ExternalClientDevice):
                         "[%s] Network connection alive and no power-off pending - assuming ON",
                         self.log_id,
                     )
-                    self._end_of_power_on = None
             else:
                 _LOG.debug("[%s] Network connection not alive - TV is OFF", self.log_id)
                 self._power_state = MediaStates.OFF
 
-        self.push_update()
+        if emit:
+            self.push_update()
 
     def handle_remote_event(self, event: str, response: Any) -> None:
         """Handle remote events."""
@@ -1565,7 +1619,7 @@ class SamsungTv(ExternalClientDevice):
         # Ensure TV is awake (SmartThings needs network connection)
         if self._power_state != MediaStates.ON:
             _LOG.debug("[%s] TV is off, waking via WOL before SmartThings command", self.log_id)
-            await self._handle_power_on()
+            await self.toggle_power(True)
             # Wait for TV to fully wake up
             await asyncio.sleep(3)
 

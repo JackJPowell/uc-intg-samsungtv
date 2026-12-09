@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## v1.6.3 - 2026-12-09
+
+### Fixed
+
+- Reworked power on and power off logic. Due to limitations in the samsung api and differences between models, it is
+very difficult to provde a solution that covers all cases. Hopefully these changes improve things but can be rolled back
+or adjusted if they cause more problems. 
+
 ## 1.6.2
 
 ### Fixed
