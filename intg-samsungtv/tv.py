@@ -324,9 +324,9 @@ class SamsungTv(ExternalClientDevice):
     @property
     def power_on_in_progress(self) -> bool:
         """Return if power on has been recently requested."""
-        return (
-            self._end_of_power_on is not None and self._end_of_power_on > datetime.now(UTC)
-        ) or (self._power_on_task is not None and not self._power_on_task.done())
+        return (self._end_of_power_on is not None and self._end_of_power_on > datetime.now(UTC)) or (
+            self._power_on_task is not None and not self._power_on_task.done()
+        )
 
     @property
     def power_state(self) -> MediaStates | None:

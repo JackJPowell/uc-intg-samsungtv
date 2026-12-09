@@ -120,9 +120,9 @@ class PowerScenarioTests(unittest.IsolatedAsyncioTestCase):
         else:
             result = await self.player.media_player_cmd_handler(
                 self.player,
-                media_player.Commands.TOGGLE if target is None else (
-                    media_player.Commands.ON if target else media_player.Commands.OFF
-                ),
+                media_player.Commands.TOGGLE
+                if target is None
+                else (media_player.Commands.ON if target else media_player.Commands.OFF),
                 None,
                 None,
             )
