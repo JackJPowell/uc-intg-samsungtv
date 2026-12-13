@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -978,7 +978,7 @@ requires-dist = [
     { name = "samsungtvws", specifier = "==3.0.7" },
     { name = "sddp-discovery-protocol", specifier = "==1.5.0" },
     { name = "ucapi", specifier = "==0.8.0" },
-    { name = "ucapi-framework", specifier = "==1.10.0" },
+    { name = "ucapi-framework", specifier = "==1.12.0" },
     { name = "wakeonlan", specifier = ">=4.0.0" },
 ]
 
@@ -1015,16 +1015,16 @@ wheels = [
 
 [[package]]
 name = "ucapi-framework"
-version = "1.10.0"
+version = "1.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pyee" },
     { name = "ucapi" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f3/da/0449d408e8d5b5c908e82860a61f2c39fecb435662d77c00f75f981ad0f9/ucapi_framework-1.10.0.tar.gz", hash = "sha256:c23bd8f53f288966571bd23c3e96c704f0c145a5594670c82b0d580ceb0c182d", size = 175007, upload-time = "2026-12-01T14:26:10.059Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/01/3b/8364cd47dcc6a65cac70c5091f26545339b2127bcf6559013e6f0148b846/ucapi_framework-1.12.0.tar.gz", hash = "sha256:9530ae42871424b98fdba437592c43af38dc9350a79b15a40919751fb79f4d9e", size = 194577, upload-time = "2026-12-09T16:20:33.67Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1c/c8/0b6f754cd0565c4bae54a4af05bd4ae2fd7e81fae9b9cb6e0342b3ca3f81/ucapi_framework-1.10.0-py3-none-any.whl", hash = "sha256:60ca242041f9c97ee6c569dcf62a11357078f53338902dcb69c429cd9b9d527a", size = 105237, upload-time = "2026-12-01T14:26:08.487Z" },
+    { url = "https://files.pythonhosted.org/packages/47/d7/c4a32f6596a5853c6302707b260e0a163c100833f3aa693eefde833782c4/ucapi_framework-1.12.0-py3-none-any.whl", hash = "sha256:983aa7838078e8f49fd9060e20bd889d5fc9b5b29db61758322f7a75335f205a", size = 113217, upload-time = "2026-12-09T16:20:32.18Z" },
 ]
 
 [[package]]
