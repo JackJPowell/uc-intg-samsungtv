@@ -9,7 +9,7 @@ dependencies = [
     "pyee>=9.0.0",
     "samsungtvws==3.0.7",
     "ucapi==0.8.0",
-    "ucapi-framework==1.10.0",
+    "ucapi-framework==1.12.0",
     "wakeonlan>=4.0.0",
     "aiohttp>=3.14.3,<4.0.0",
     "sddp-discovery-protocol==1.5.0",
