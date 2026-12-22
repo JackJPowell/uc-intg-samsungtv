@@ -931,7 +931,7 @@ wheels = [
 
 [[package]]
 name = "uc-intg-samsungtv"
-version = "2.0.0"
+version = "2.0.1"
 source = { virtual = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -978,7 +978,7 @@ requires-dist = [
     { name = "samsungtvws", specifier = "==3.0.7" },
     { name = "sddp-discovery-protocol", specifier = "==1.5.0" },
     { name = "ucapi", specifier = "==0.8.0" },
-    { name = "ucapi-framework", specifier = "==1.13.0b11" },
+    { name = "ucapi-framework", specifier = "==1.13.0" },
     { name = "wakeonlan", specifier = ">=4.0.0" },
 ]
 
@@ -1015,16 +1015,16 @@ wheels = [
 
 [[package]]
 name = "ucapi-framework"
-version = "1.13.0b11"
+version = "1.13.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pyee" },
     { name = "ucapi" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0a/cf/a62682959537658e6a57fc4765ad938738a624757824eae7fbdec488e07f/ucapi_framework-1.13.0b11.tar.gz", hash = "sha256:ed69ece1e22aa87cbb94b74ddb629af947b4be1b0685bc1191d0e15ef0ec76eb", size = 247171, upload-time = "2026-12-19T15:57:06.88Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c5/34/ffee23f44d07d79674ba913f9733c42205d13fae4e9b0dedcca20cf0d580/ucapi_framework-1.13.0.tar.gz", hash = "sha256:6de6a3e2208c3f4c144ec8d4406eb95c006eb6d394e98dcda5a6d37a98b71ebb", size = 248535, upload-time = "2026-12-20T15:43:37.438Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/aa/70/0490159ebd342122bd72b52a205488315c8f949b8568aea97f373666a8df/ucapi_framework-1.13.0b11-py3-none-any.whl", hash = "sha256:ec5e11562910de9c628040b7a801dbe9ac38dfc2feb9b921c6aad54d3b684046", size = 139905, upload-time = "2026-12-19T15:57:05.539Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/65/9a7558be3f32cdefc91c5cc38f129aa9080b9aae355958e4c149ca5c28d5/ucapi_framework-1.13.0-py3-none-any.whl", hash = "sha256:c8c50e0f3fc3cebc46d9bfd36bc737b73a312caced379134c913034eabd73f9e", size = 140083, upload-time = "2026-12-20T15:43:36.23Z" },
 ]
 
 [[package]]
