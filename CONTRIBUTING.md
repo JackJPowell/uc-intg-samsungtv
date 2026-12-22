@@ -84,7 +84,9 @@ libraries. No extra development containers are required.
 Keep `driver.json`, `pyproject.toml`, and `uv.lock` current before tagging. Push a
 matching `vX.Y.Z` tag to release. The simplified manual dispatch runs validation
 and packaging without publishing; release publication uses tag pushes. The shared
-workflow requires a fresh lockfile; run `uv lock` after version or dependency changes.
+workflow automatically reconciles `uv.lock` with `pyproject.toml`, retaining compatible pins.
+Run `uv lock` after local dependency changes and commit its updates; an older root
+project version in the lockfile does not block a version-only release.
 Release notes come from the matching changelog entry. Releases remain public and
 are not drafts; the shared workflow detects prereleases from the version.
 

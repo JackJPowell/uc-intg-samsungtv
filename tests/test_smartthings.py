@@ -50,7 +50,8 @@ class SmartThingsTests(unittest.IsolatedAsyncioTestCase):
             mac_address="AA:BB:CC:DD:EE:FF",
             smartthings_access_token="old-token",
             smartthings_refresh_token="refresh-token",
-            smartthings_worker_url="https://assigned.example",
+            smartthings_client_id="client-id",
+            smartthings_client_secret="client-secret",
         )
         self.tv = SamsungTv(self.config, loop=asyncio.get_running_loop(), config_manager=MagicMock())
         self.session = MagicMock(spec=aiohttp.ClientSession)
@@ -191,7 +192,12 @@ class SmartThingsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session.request.call_args.kwargs["headers"]["Authorization"], "Bearer new-token")
         self.assertEqual(self.config.smartthings_refresh_token, "rotated")
         self.tv._config_manager.update.assert_called_once_with(self.config)
-        self.assertEqual(worker.post.call_args.args[0], "https://assigned.example/refresh")
+        self.assertEqual(worker.post.call_args.args[0], "https://api.smartthings.com/oauth/token")
+        self.assertEqual(worker.post.call_args.kwargs["data"]["grant_type"], "refresh_token")
+        self.assertEqual(
+            worker.post.call_args.kwargs["headers"]["Authorization"],
+            aiohttp.encode_basic_auth("client-id", "client-secret"),
+        )
 
     async def test_discovery_handles_new_authentication_exception(self):
         self.session.request.return_value = response({}, 401)
@@ -205,7 +211,7 @@ class SmartThingsTests(unittest.IsolatedAsyncioTestCase):
             await self.tv._init_smartthings_client()
         self.assertEqual(self.tv.smartthings_connection_status, "connected")
         self.assertEqual(self.session.request.call_args.kwargs["headers"]["Authorization"], "Bearer old-token")
-        await self.tv.disconnect_client()
+        await self.tv.disconnect()
         self.session.close.assert_awaited_once()
         self.assertIsNone(self.tv._smartthings_api)
         self.assertIsNone(self.tv._smartthings_session)

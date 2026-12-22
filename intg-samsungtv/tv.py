@@ -26,15 +26,16 @@ from samsungtvws.remote import ChannelEmitCommand, SendRemoteKey
 from ucapi.media_player import Attributes as MediaAttr
 from ucapi.media_player import States as MediaStates
 from ucapi.select import States as SelectStates
-from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, ExternalClientDevice
+from ucapi_framework import BaseConfigManager, BaseIntegrationDriver, PollingDevice
 from ucapi_framework.helpers import SelectAttributes
 
 from const import SamsungConfig
+from smartthings_auth import exchange_tokens
 
 _LOG = logging.getLogger(__name__)
 
 
-class SamsungTv(ExternalClientDevice):
+class SamsungTv(PollingDevice):
     """Representing an Samsung TV Device."""
 
     def __init__(
@@ -48,8 +49,7 @@ class SamsungTv(ExternalClientDevice):
         super().__init__(
             device_config,
             loop,
-            enable_watchdog=False,
-            max_reconnect_attempts=None,
+            poll_interval=10,
             config_manager=config_manager,
             driver=driver,
         )
@@ -64,6 +64,8 @@ class SamsungTv(ExternalClientDevice):
         self._smartthings_power_on_task: asyncio.Task | None = None
         self._power_on_timer: asyncio.TimerHandle | None = None
         self._power_command_lock = asyncio.Lock()
+        self._client: SamsungTVWSAsyncRemote | None = None
+        self._tv_connection_lock = asyncio.Lock()
         self._power_state: MediaStates | None = None
         self._device_uuid: str | None = None  # TV's UUID from REST API (duid)
         self._muted: bool | None = None  # Mute state from SmartThings
@@ -74,7 +76,14 @@ class SamsungTv(ExternalClientDevice):
         self._smartthings_api: SmartThings | None = None
         self._smartthings_session: aiohttp.ClientSession | None = None
         self._smartthings_device_id: str | None = None
-        self._smartthings_connection_status = "unknown" if device_config.smartthings_access_token else "not_configured"
+        self._smartthings_connection_status = (
+            "action_required"
+            if device_config.smartthings_legacy_credentials
+            else "unknown"
+            if device_config.smartthings_access_token
+            else "not_configured"
+        )
+        self._smartthings_refresh_lock = asyncio.Lock()
         self._last_smartthings_poll: datetime | None = None
         self._smartthings_capabilities: set[str] = set()
 
@@ -348,7 +357,7 @@ class SamsungTv(ExternalClientDevice):
         """
         Create the Samsung TV WebSocket client instance.
 
-        Called by base class when connecting.
+        Called when the monitor or a command needs a local TV connection.
         """
         _LOG.debug("[%s] Creating client for %s", self.log_id, self._device_config.address)
         return SamsungTVWSAsyncRemote(
@@ -364,30 +373,30 @@ class SamsungTv(ExternalClientDevice):
         """
         Connect and set up the Samsung TV client.
 
-        Called by base class after create_client().
-        Note: We don't raise exceptions here because a TV that doesn't respond
-        is simply OFF, not in an error state. The watchdog will keep trying.
+        The framework's connection represents active monitoring. A sleeping
+        TV's closed socket does not disconnect the integration's polling loop.
         """
+        client = self._client
+        if client is None:
+            raise ConnectionError("Samsung client has not been created")
         try:
-            await self._client.start_listening(self.handle_remote_event)
+            await client.start_listening(self.handle_remote_event)
         except Exception as err:  # pylint: disable=broad-exception-caught
             _LOG.debug("[%s] Could not connect (TV likely off): %s", self.log_id, err)
             self._power_state = MediaStates.OFF
-            self.push_update()
             return
 
         # Update token if it changed during connection
-        if self._client.token and self._client.token != self._device_config.token:
+        if client.token and client.token != self._device_config.token:
             _LOG.debug("[%s] Token updated", self.log_id)
-            self._device_config.token = self._client.token
+            self._device_config.token = client.token
             if self._config_manager:
                 self._config_manager.update(self._device_config)
 
         # Verify connection - if not alive, TV is just off
-        if not self._client.is_alive():
+        if not client.is_alive():
             _LOG.debug("[%s] Connection not alive, TV is off", self.log_id)
             self._power_state = MediaStates.OFF
-            self.push_update()
             return
 
         # Get initial state
@@ -429,6 +438,11 @@ class SamsungTv(ExternalClientDevice):
         Called during connect_client if SmartThings OAuth token is configured.
         Automatically refreshes tokens aggressively for battery-powered devices.
         """
+        if self._device_config.smartthings_legacy_credentials:
+            self._smartthings_connection_status = "action_required"
+            _LOG.warning("[%s] Expired SmartThings setup: run setup to reconnect or disable SmartThings", self.log_id)
+            return
+
         if not self._device_config.smartthings_access_token:
             # No SmartThings authentication configured
             self._smartthings_connection_status = "not_configured"
@@ -476,126 +490,55 @@ class SamsungTv(ExternalClientDevice):
                 self._smartthings_session = None
 
     async def _refresh_smartthings_token(self) -> None:
-        """
-        Refresh SmartThings OAuth access token using refresh token via worker.
-
-        Updates the device config with new access token and expiration time.
-        """
-        if not self._device_config.smartthings_refresh_token:
-            _LOG.error("[%s] Cannot refresh token: no refresh token available", self.log_id)
+        """Refresh directly with the user's app, persisting rotated credentials."""
+        config = self._device_config
+        if config.smartthings_legacy_credentials:
+            self._smartthings_connection_status = "action_required"
             return
-
-        try:
-            # Use certifi CA bundle for SSL verification
-            ssl_context = ssl.create_default_context(cafile=certifi.where())
-            connector = aiohttp.TCPConnector(ssl=ssl_context)
-            async with aiohttp.ClientSession(connector=connector) as session:
-                # Use Cloudflare Worker to refresh token (keeps client credentials secure)
-                data = {
-                    "refresh_token": self._device_config.smartthings_refresh_token,
-                }
-
-                async with session.post(
-                    # Use the worker URL assigned during setup so each user always
-                    # hits their own sub-worker (which holds the matching client credentials).
-                    # Fall back to the coordinator for configs created before multi-worker support.
-                    f"{self._device_config.smartthings_worker_url or 'https://smartthings.jackattack51.workers.dev'}/refresh",
-                    json=data,
-                    headers={"Content-Type": "application/json"},
-                ) as response:
-                    response_text = await response.text()
-                    if response.status != 200:
-                        _LOG.error(
-                            "[%s] Failed to refresh SmartThings token (status %d): %s",
-                            self.log_id,
-                            response.status,
-                            response_text,
-                        )
-                        return
-
-                    token_data = await response.json()
-                    access_token = token_data.get("access_token")
-                    refresh_token = token_data.get("refresh_token")
-                    expires_in = token_data.get("expires_in", 86400)  # Default 24 hours
-
-                    if not access_token:
-                        _LOG.error("[%s] No access token in refresh response", self.log_id)
-                        return
-
-                    # Update device config with new tokens
-                    self._device_config.smartthings_access_token = access_token
-                    if self._smartthings_api:
-                        self._smartthings_api.authenticate(access_token)
-                    if refresh_token:
-                        # New refresh token may be provided
-                        self._device_config.smartthings_refresh_token = refresh_token
-                    self._device_config.smartthings_token_expires = int(time.time()) + expires_in
-
-                    # Save updated config
-                    if self._config_manager:
-                        self._config_manager.update(self._device_config)
-
-                    _LOG.info(
-                        "[%s] Successfully refreshed SmartThings OAuth token (expires in %d seconds)",
-                        self.log_id,
-                        expires_in,
-                    )
-
-        except Exception as ex:  # pylint: disable=broad-exception-caught
-            _LOG.error("[%s] Error refreshing SmartThings token: %s", self.log_id, ex)
+        if not (config.smartthings_refresh_token and config.smartthings_client_id and config.smartthings_client_secret):
+            return
+        async with self._smartthings_refresh_lock:
+            try:
+                tokens = await exchange_tokens(
+                    config.smartthings_client_id,
+                    config.smartthings_client_secret,
+                    {"grant_type": "refresh_token", "refresh_token": config.smartthings_refresh_token},
+                )
+                for key, value in tokens.items():
+                    setattr(config, key, value)
+                if self._config_manager:
+                    self._config_manager.update(config)
+                if self._smartthings_api:
+                    self._smartthings_api.authenticate(config.smartthings_access_token)
+            except Exception:
+                _LOG.warning("[%s] SmartThings token refresh failed", self.log_id)
+                self._smartthings_connection_status = "disconnected"
 
     async def disconnect_client(self) -> None:
-        """
-        Disconnect the Samsung TV client.
-
-        Called by base class during disconnect.
-        """
+        """Close the local transport; framework resource cleanup stops monitoring."""
         if self._client:
             await self._client.close()
 
-        # The integration owns the certifi-configured aiohttp session.
-        if self._smartthings_session:
-            await self._smartthings_session.close()
-            self._smartthings_session = None
+    async def cleanup_resources(self) -> None:
+        """Close transports and cloud resources after the framework stops polling."""
+        await self._cleanup_steps(self._cancel_power_on, self.disconnect_client, self._close_smartthings_session)
+        self._client = None
 
-        # Clean up SmartThings client
-        if self._smartthings_api:
+    async def _close_smartthings_session(self) -> None:
+        """Release the cloud client independently of local transport failures."""
+        try:
+            if self._smartthings_session:
+                await self._smartthings_session.close()
+        finally:
+            self._smartthings_session = None
             self._smartthings_api = None
             self._smartthings_device_id = None
             self._input_source_map = {}
             self._input_source_labels = {}
 
-    async def disconnect(self) -> None:
-        """
-        Disconnect from Samsung.
-
-        Override base class to emit OFF state instead of DISCONNECTED.
-        For a TV, disconnecting means it's off, not unavailable.
-        """
-        _LOG.debug("[%s] Disconnecting from device", self.log_id)
-        await self._cancel_power_on()
-
-        # Disconnect the client
-        if self._client:
-            with contextlib.suppress(Exception):
-                await self.disconnect_client()
-            self._client = None
-
-        self._is_connected = False
-        self._power_state = MediaStates.OFF
-
-        # Notify entities of OFF state
-        self.push_update()
-        _LOG.debug("[%s] Disconnected", self.log_id)
-
     async def close(self) -> None:
-        """Close the connection."""
-        await self._cancel_power_on()
-
-        # Close connection
-        if self._client:
-            await self._client.close()
-            self._client = None
+        """Close through the framework's disconnect lifecycle."""
+        await self.disconnect()
 
     async def _cancel_power_on(self) -> None:
         """Cancel an obsolete wake when powering off or closing the device."""
@@ -614,19 +557,52 @@ class SamsungTv(ExternalClientDevice):
                 await self._smartthings_power_on_task
         self._smartthings_power_on_task = None
 
+    async def establish_connection(self) -> None:
+        """Start monitoring even when the TV is asleep and cannot accept a socket."""
+        await self._connect_tv_client()
+        await self._read_power_state()
+
     async def check_connection_and_reconnect(self) -> None:
-        """Check if the connection is alive and reconnect if not."""
-        if self._client is None:
-            _LOG.debug("[%s] Client is None, connecting", self.log_id)
+        """Connect on demand, sharing transport initialization with passive checks."""
+        if not self.is_connected and not self.check_client_connected():
             await self.connect()
             return
+        await self._connect_tv_client()
 
-        if not self._client.is_alive():
-            _LOG.debug("[%s] Connection lost, reconnecting", self.log_id)
-            with contextlib.suppress(Exception):
-                await self._client.close()
-            self._client = None
-            await self.connect()
+    async def _connect_tv_client(self) -> None:
+        """Retry the TV transport without changing integration availability."""
+        async with self._tv_connection_lock:
+            if self.check_client_connected():
+                return
+            if self._client is not None:
+                with contextlib.suppress(Exception):
+                    await self.disconnect_client()
+                self._client = None
+            self._client = await self.create_client()
+            await self.connect_client()
+
+    async def poll_device(self) -> None:
+        """Observe external power changes and recover a sleeping TV's socket."""
+        async with self._power_command_lock:
+            await self._connect_tv_client()
+            await self._read_power_state()
+
+    async def _read_power_state(self) -> None:
+        """Keep an unreachable TV OFF while the integration is actively monitoring."""
+        if self.device_config.reports_power_state:
+            device_info = await self._get_power_device_info()
+            self.get_power_state(device_info=device_info)
+        else:
+            self.get_power_state()
+
+    async def _get_power_device_info(self) -> dict[str, Any]:
+        """Use cancellable HTTP for passive reads instead of blocking the loop."""
+        try:
+            async with aiohttp.ClientSession() as session:
+                rest = SamsungTVAsyncRest(host=self._device_config.address, port=8002, timeout=2, session=session)
+                return await rest.rest_device_info()
+        except aiohttp.ClientError, HttpApiError, TimeoutError, ValueError:
+            return {"device": {"PowerState": "off"}}
 
     async def _process_update(self, data: dict[str, Any]) -> None:  # pylint: disable=too-many-branches
         """Process device state updates."""
@@ -705,10 +681,11 @@ class SamsungTv(ExternalClientDevice):
         self.push_update()
 
     async def _get_app_list_via_remote(self) -> dict[str, str]:
-        if not self.is_connected:
+        client = self._client
+        if client is None or not client.is_alive():
             return {}
         try:
-            app_list = await self._client.send_command(ChannelEmitCommand.get_installed_app())
+            app_list = await client.send_command(ChannelEmitCommand.get_installed_app())
             if app_list is None:
                 return {}
         except Exception:  # pylint: disable=broad-exception-caught
@@ -1010,7 +987,7 @@ class SamsungTv(ExternalClientDevice):
                 self._power_on_timer = None
         self.push_update()
 
-    def get_power_state(self, *, emit: bool = True) -> None:
+    def get_power_state(self, *, emit: bool = True, device_info: dict[str, Any] | None = None) -> None:
         """
         Return the power status of the device.
 
@@ -1020,7 +997,8 @@ class SamsungTv(ExternalClientDevice):
         if self.device_config.reports_power_state:
             # This TV is configured to report power state via REST API
             # Query the REST API for actual power state
-            device_info = self.get_device_info()
+            if device_info is None:
+                device_info = self.get_device_info()
             power_state = device_info.get("device", {}).get("PowerState", None)
 
             if power_state:

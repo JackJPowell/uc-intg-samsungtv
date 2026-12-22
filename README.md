@@ -10,7 +10,7 @@ This integration is based on the great [samsungtvws](https://github.com/xchwarze
 [uc-integration-api](https://github.com/aitatoi/integration-python-library) to communicate with the Remote Two/3.
 
 > [!IMPORTANT]
-> **SmartThings access:** Recent SmartThings pricing changes mean that supporting its cloud functionality costs $60 per year. The integration is designed so users do not need to pay for SmartThings access directly; that cost is covered on my end. If you find the SmartThings features --especially power management and input source selection useful-- optional donations [BuyMeACoffee](https://buymeacoffee.com/jackpowell), [Github Sponsor](https://github.com/sponsors/JackJPowell) help offset it.
+> **SmartThings access:** Optional SmartThings cloud features now require your own Samsung API Developer Plan (approximately $5/month paid to Samsung, not to me). Local TV control remains available without it.
 
 A [media player entity](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_media_player.md)
 is exposed to the Remote Two/3. A [Remote](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_remote.md) is also created.
@@ -89,6 +89,25 @@ Remote Commands:
 
 - A samsung TV that is network enabled and running a version of Tizen OS is required to use the integration. Please refer to the samsungtvws library for additional information on supported models. 
 
+### External power changes
+
+While the integration is active, it checks power state every 10 seconds and
+automatically retries lost TV connections. Turning the TV on with its official
+remote should therefore update the integration after the TV's network APIs become
+available, plus the polling/reconnection delay. No power commands or Wake-on-LAN
+packets are sent by passive detection.
+
+While monitoring is active, a TV that cannot be reached is assumed **Off**.
+This is an assumption because the TV may stop networking when powered off.
+Socket retries do not change integration availability. **Unavailable** is used
+when the integration disconnects or stops monitoring.
+
+TVs that report power through their local API are checked even when their socket
+stays connected. Older models without that information rely on socket availability;
+they may continue to appear on until the TV closes its connection. Existing
+startup/shutdown grace periods still apply. Monitoring stops when the integration
+disconnects or the Unfolded Circle Remote enters standby and resumes on reconnect.
+
 ### Launching apps
 
 - For some devices a full list of applications may not be available. By using the send_command option and adding APP_<app_id> you can invoke the application, i.e. to launch Youtube use APP_111299001912. A list of known app_ids to try are available [here](https://github.com/tavicu/homebridge-samsung-tizen/issues/26#issuecomment-447424879)
@@ -121,36 +140,48 @@ The integration supports **optional** SmartThings Cloud API integration for feat
 
 **Setup:**
 
-The integration uses **OAuth 2.0** authentication with SmartThings for secure, long-term access. OAuth credentials are securely stored in a Cloudflare Worker, so you don't need to create your own SmartThings app!
+The integration uses a user-owned OAuth app. During setup, a temporary PAT creates
+the app on your behalf; the PAT is never saved. App credentials and OAuth tokens
+are stored locally in your integration configuration.
 
-#### Integration Setup
+1. Optionally check **Enable SmartThings** before TV discovery. Samsung requires its API Developer
+   Plan, approximately **$5/month paid to Samsung, not to this integration's developer**.
+2. If enabled, generate a fresh 24-hour [PAT](https://account.smartthings.com/tokens).
+   Select only **Applications → Manage all apps**. Leave all other permissions
+   unchecked, including **Devices** and **Installed Applications**, and paste the
+   token into setup. Device read and control permissions are requested during the
+   subsequent Samsung sign-in.
+3. The integration creates your app with callback
+   `https://connect.unfurled.link/oauth/callback`. Open the authorization link,
+   sign in with the same Samsung account, and grant device access.
+4. Follow the relay page to the integration host, then return to the web
+   configurator and click **Next**. Tokens refresh directly with Samsung.
+5. Discover or enter your TV and complete setup. Credentials are saved with the TV
+   only after this step succeeds. With SmartThings unchecked, setup skips directly
+   to TV discovery without opening an authorization listener.
 
-When adding your Samsung TV to the Remote:
+Keep the TV on for this step. If it cannot be reached, setup offers a retry with
+the address filled in. Any completed SmartThings sign-in is retained while setup
+remains open; the TV is saved only after it responds with valid device information.
 
-1. **Initial Device Setup**: Enter your TV's IP address and complete the initial pairing
+Cancelling after app creation leaves the unused app in Samsung's account; its
+credentials and tokens are discarded locally when setup ends.
 
-2. **Enable SmartThings** (if you want HDMI input control):
-   - Check the "Authorize SmartThings" box
-   - Click Next
+The browser must reach the integration's temporary callback listener on TCP port
+10999. For Docker bridge networking, publish `10999:10999`; host networking needs
+no additional mapping. The relay receives no client secret or OAuth tokens.
 
-3. **Authorization**:
-   - Click the authorization URL shown in the setup screen
-   - Sign in with your Samsung account
-   - Click "Authorize" to grant access
-   - You'll see a success page with your tokens
-   - **Copy the Access Token and Refresh Token** from the page
-   - Paste them back into the Remote setup screen
-   - Click Next to complete setup
+Existing shared-app authorization has expired. The **SmartThings Setup Status**
+sensor reports **Action required** while legacy OAuth data remains. Select the TV
+and use **Update OAuth authorization** to migrate or enable SmartThings. This
+action asks for a temporary PAT when the TV needs its own app; an already migrated
+TV reuses its app. Local pairing is retained and no TV discovery is needed.
 
-5. **Automatic Token Renewal**: 
-   - The integration automatically refreshes your access token well before it expires
-   - Refresh happens proactively (when token has 12 hours or less remaining) to ensure the device is awake
-   - You only need to authorize once - tokens renew indefinitely
-   - Your OAuth credentials are stored securely in the integration config
-
-**Security Note:** Each user creates their own OAuth app with their own credentials. Your Client Secret is stored locally in your Remote's configuration and is never shared or exposed publicly.
-
-**Note:** SmartThings integration is **completely optional**. The local WebSocket API works for all other functionality (power, volume, navigation, app launching, etc.). Only add SmartThings if you need input source control.
+**Update information for selected device** preserves its existing SmartThings
+credentials without signing in. To remove them, check **Remove SmartThings
+authorization** during that update. The setup status sensor then reports
+**Configured** or **Not configured** as appropriate. Adding another TV provisions a
+separate app.
 
 ## Usage
 
@@ -201,7 +232,8 @@ uv sync
 ```
 
 Dependencies are declared in `pyproject.toml`; commit it and `uv.lock` together.
-Use `uv add LIBRARY` or `uv add --dev TOOL` to change dependencies. Commands
+Use `uv add LIBRARY` or `uv add --group typing TOOL` (or `test`, `lint`,
+`build`) to change dependencies. The `dev` group includes all four tool groups. Commands
 refresh a stale lockfile automatically while retaining compatible locked versions.
 Use `uv lock --upgrade-package PACKAGE` for an intentional upgrade.
 

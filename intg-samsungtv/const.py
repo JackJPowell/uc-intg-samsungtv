@@ -36,6 +36,35 @@ class SamsungConfig:
     smartthings_worker_url: str | None = None
     """Base URL of the assigned SmartThings OAuth worker (e.g. 'https://smartthings1.jackattack51.workers.dev')."""
 
+    smartthings_client_id: str | None = None
+    """Client ID of the user's own SmartThings app."""
+    smartthings_client_secret: str | None = None
+    """Client secret stored locally; never sent to the callback relay."""
+    smartthings_app_id: str | None = None
+    """User-owned SmartThings app ID."""
+
+    @property
+    def smartthings_legacy_credentials(self) -> bool:
+        """Whether expired shared-app credentials still need user action."""
+        return bool(
+            self.smartthings_worker_url
+            or (
+                (self.smartthings_access_token or self.smartthings_refresh_token or self.smartthings_token_expires)
+                and not (self.smartthings_client_id and self.smartthings_client_secret)
+            )
+        )
+
+    def clear_smartthings(self) -> None:
+        """Remove cloud authorization when the user opts out."""
+        self.smartthings_access_token = None
+        self.smartthings_refresh_token = None
+        self.smartthings_token_expires = None
+        self.smartthings_worker_url = None
+        self.smartthings_client_id = None
+        self.smartthings_client_secret = None
+        self.smartthings_app_id = None
+        self.supports_power_on_by_ocf = False
+
 
 class SimpleCommands(str, Enum):
     """Additional simple commands of the Samsung TV not covered by media-player features."""
@@ -67,14 +96,12 @@ SAMSUNG_STATE_MAPPING = {
     States.UNKNOWN: MediaStates.UNKNOWN,
 }
 
-"""SmartThings OAuth constants."""
-
-# Coordinator worker — routes new users to a sub-worker with available capacity.
-# Sub-workers (smartthings1, smartthings2, ...) each have a separate SmartThings
-# app registration with its own 20-user limit. The coordinator picks the least-full
-# one and returns its base URL so the client can store it for all future calls.
-SMARTTHINGS_COORDINATOR_URL = "https://smartthings.jackattack51.workers.dev"
-SMARTTHINGS_WORKER_AUTHORIZE = f"{SMARTTHINGS_COORDINATOR_URL}/authorize"
-
-# Max users per sub-worker SmartThings app (Samsung-imposed limit for non-certified apps)
-SMARTTHINGS_WORKER_CAPACITY = 20
+SMARTTHINGS_REDIRECT_URI = "https://connect.unfurled.link/oauth/callback"
+SMARTTHINGS_AUTHORIZE_URL = "https://api.smartthings.com/oauth/authorize"
+SMARTTHINGS_TOKEN_URL = "https://api.smartthings.com/oauth/token"
+SMARTTHINGS_SCOPES = ["r:devices:*", "x:devices:*"]
+SMARTTHINGS_SETUP_INFO = (
+    "SmartThings is optional and enables input source control and cloud power management. "
+    "It now requires a Samsung SmartThings API Developer Plan, approximately $5/month paid to Samsung, "
+    "not to this integration's developer. Local TV control is available without SmartThings."
+)
