@@ -32,12 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - If the TV is off or unreachable during setup, show a retry screen and retain
   completed SmartThings sign-in until the TV responds, without creating an incomplete device.
-- TVs that stop networking when powered off stay shown as **Off** while the
-  integration retries the connection, instead of repeatedly switching between
-  **Off** and **Unavailable**. **Unavailable** indicates that the integration has
-  disconnected or stopped monitoring.
-- Both SmartThings sensors reliably show their values, including when SmartThings
-  is disabled, with readable text and no extra “status” suffix.
 - Stop background power checks and pending wake commands when the integration
   disconnects or the Unfolded Circle Remote enters standby.
 - Improved Docker startup reliability after image upgrades. If your deployment
