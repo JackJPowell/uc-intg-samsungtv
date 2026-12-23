@@ -1,6 +1,6 @@
 {
   "driver_id": "samsungtv_driver",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "min_core_api": "0.20.0",
   "name": { "en": "Samsung TV" },
   "icon": "uc:display",
@@ -36,8 +36,13 @@
             }
           }
         }
+      },
+      {
+        "id": "uc.expert",
+        "label": { "en": "Advanced setup" },
+        "field": { "checkbox": { "value": false } }
       }
     ]
   },
-  "release_date": "2026-12-22"
+  "release_date": "2026-12-23"
 }
