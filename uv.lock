@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -705,14 +705,14 @@ wheels = [
 
 [[package]]
 name = "pyee"
-version = "16.1.0"
+version = "16.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ab/bc/8d7e802a90112ce62c6cbcdeb519c79b966c528956054fa43b6c2e5e5993/pyee-16.1.0.tar.gz", hash = "sha256:fe092d3a2a66f0f6a277fb227b078d3d849318da9a9d5d2f6576143236e84e48", size = 138156, upload-time = "2026-11-14T18:06:23.782Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/61/d6/6b9f588f101a4cb0582de7454902acc639735dcf36ad0b77f664d49bf968/pyee-16.1.2.tar.gz", hash = "sha256:4f5a310ecb8200aa9c35ee9332c964ab3eb241f1572e7c259fe7050f5c9a62b8", size = 141614, upload-time = "2026-12-23T18:40:28.293Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/92/59/21807600b85ab28826c5096772d7ec3cca74c767ef07dc33df5ef3906098/pyee-16.1.0-py3-none-any.whl", hash = "sha256:45aaa35313906a780c539bd640ffba106d86dd63d3fd46b76d718bd611682995", size = 17220, upload-time = "2026-11-14T18:06:22.417Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/e2/622a10ccdeb5bce758f58ea11d5d411f2274c4bb1cc205e334d295d8cf2c/pyee-16.1.2-py3-none-any.whl", hash = "sha256:af3333c3e1a50cebde0ed3629c8a55364c38aaa8360c4cf7302d8d9db33fde60", size = 18058, upload-time = "2026-12-23T18:40:27.107Z" },
 ]
 
 [[package]]
